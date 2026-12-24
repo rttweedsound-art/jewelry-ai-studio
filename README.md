@@ -32,7 +32,16 @@ npm run build
 npm run preview
 ```
 
-> **หมายเหตุ (AI Proxy Note):** โหมด Gemini / OpenAI BYOK ในโปรเจกต์นี้เรียกผ่าน Vite dev middleware `/api/ai-generate` ใน [`vite.config.js`](./vite.config.js) โดยไม่บันทึก API Key ลงไฟล์บนดิสก์ หากนำไป deploy แบบ static hosting จำเป็นต้องมี backend/serverless proxy สำหรับ endpoint นี้
+> **หมายเหตุ (AI Proxy Note):** โหมด Gemini / OpenAI BYOK รองรับทั้งการรันในเครื่องผ่าน Vite dev middleware [`vite.config.js`](./vite.config.js) และบน Netlify ผ่าน Serverless Function [`netlify/functions/ai-generate.mjs`](./netlify/functions/ai-generate.mjs) ที่ `/api/ai-generate` โดยไม่บันทึก API Key ลงไฟล์บนดิสก์
+
+## การ Deploy ขึ้น Netlify / Deploy on Netlify
+
+โปรเจกต์นี้มีไฟล์ [`netlify.toml`](./netlify.toml) และ Serverless Function [`netlify/functions/ai-generate.mjs`](./netlify/functions/ai-generate.mjs) พร้อมใช้งานแล้ว:
+
+1. เข้า [app.netlify.com](https://app.netlify.com) แล้วเลือก **Add new site → Import an existing project → GitHub**
+2. เลือก Repository **`rttweedsound-art/jewelry-ai-studio`**
+3. ค่าเริ่มต้นจะถูกอ่านจาก `netlify.toml` อัตโนมัติ (Build command: `npm run build`, Publish directory: `dist`, Functions directory: `netlify/functions`)
+4. กด **Deploy site** — ใช้งานได้ทั้ง **Instant Studio** และโหมด **Gemini / OpenAI BYOK** ทันที
 
 ---
 
@@ -40,8 +49,11 @@ npm run preview
 
 ```text
 jewelry-ai-studio/
-├── index.html                  # HTML, SEO metadata, Google Fonts & inline favicon
-├── vite.config.js              # Vite config + optional /api/ai-generate proxy
+├── index.html                          # HTML, SEO metadata, Google Fonts & inline favicon
+├── vite.config.js                      # Vite config + local /api/ai-generate dev proxy
+├── netlify.toml                        # Netlify build, functions & SPA redirect config
+├── netlify/functions/
+│   └── ai-generate.mjs                 # Serverless /api/ai-generate proxy (Gemini & OpenAI)
 ├── public/assets/
 │   ├── models/                 # 8 editorial model portraits (female/male × 4 placements)
 │   ├── scenes/                 # 5 luxury studio backdrops
