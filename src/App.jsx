@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Header from './components/Header';
-import StudioView from './components/StudioView';
+import TopBar from './components/TopBar';
+import BottomNav from './components/BottomNav';
+import CreateView from './components/CreateView';
+import ResultView from './components/ResultView';
 import GalleryView from './components/GalleryView';
-import CreditsView from './components/CreditsView';
+import FoldersView from './components/FoldersView';
+import ProfileView from './components/ProfileView';
 import SettingsModal from './components/SettingsModal';
 import { createTranslator } from './i18n/translations';
 import { MODEL_PRESETS, SCENE_PRESETS, SAMPLE_JEWELRY, OUTPUT_FORMATS } from './data/presets';
@@ -60,10 +63,10 @@ function makeThumbnailDataUrl(sourceCanvasOrImg, maxSide = 480) {
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#faf8f4';
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
   ctx.drawImage(sourceCanvasOrImg, 0, 0, w, h);
-  return c.toDataURL('image/jpeg', 0.84);
+  return c.toDataURL('image/jpeg', 0.85);
 }
 
 function dataUrlToBlob(dataUrl) {
@@ -79,7 +82,8 @@ export default function App() {
   const [lang, setLang] = useState(() => loadLang());
   const t = useMemo(() => createTranslator(lang), [lang]);
 
-  const [activeView, setActiveView] = useState('studio');
+  // 4 primary tabs + dedicated 'result' view matching photo-1 through photo-5
+  const [activeView, setActiveView] = useState('create'); // create | result | gallery | folders | profile
   const [credits, setCredits] = useState(() => loadCredits());
   const [engineSettings, setEngineSettings] = useState(() => loadEngineSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -91,8 +95,8 @@ export default function App() {
   // Studio configuration state
   const [mode, setMode] = useState('model'); // 'model' | 'scene'
   const [gender, setGender] = useState('female'); // 'female' | 'male'
-  const [placement, setPlacement] = useState('ear'); // 'ear' | 'neck' | 'hand' | 'wrist'
-  const [sceneId, setSceneId] = useState('studio-white');
+  const [placement, setPlacement] = useState('ear'); // 'ear' | 'hand' | 'wrist' | 'neck'
+  const [sceneId, setSceneId] = useState('bust-stand');
   const [formatId, setFormatId] = useState('ig-post');
 
   const [activeSampleId, setActiveSampleId] = useState('hoop');
@@ -150,15 +154,13 @@ export default function App() {
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3200);
+    }, 3000);
   }, []);
 
-  // Sync HTML lang attribute
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  // Initialize IndexedDB and gently warm image cache
   useEffect(() => {
     let active = true;
     (async () => {
@@ -178,7 +180,6 @@ export default function App() {
       }
     })();
 
-    // Warm sample, model, and scene image cache sequentially to stay gentle on dev server
     const urls = [
       ...SAMPLE_JEWELRY.map((s) => s.src),
       ...Object.values(MODEL_PRESETS).map((m) => m.src),
@@ -200,7 +201,6 @@ export default function App() {
     };
   }, []);
 
-  // Load base model or scene backdrop image whenever activePreset changes
   useEffect(() => {
     let cancelled = false;
     loadImageEl(activePreset.src)
@@ -213,7 +213,6 @@ export default function App() {
     };
   }, [activePreset.src]);
 
-  // Load raw jewelry image element whenever src changes
   useEffect(() => {
     let cancelled = false;
     loadImageEl(rawJewelrySrc)
@@ -226,14 +225,11 @@ export default function App() {
     };
   }, [rawJewelrySrc]);
 
-  // Run Smart Cutout when jewelry image or cutout options change
   useEffect(() => {
     if (!jewelryImgEl) return;
-    const result = processJewelryCutout(jewelryImgEl, cutoutOptions);
-    setJewelryCutout(result);
+    setJewelryCutout(processJewelryCutout(jewelryImgEl, cutoutOptions));
   }, [jewelryImgEl, cutoutOptions]);
 
-  // Reset transform nicely whenever user switches preset (mode / gender / placement / scene)
   const applyPresetTransform = useCallback((nextPreset) => {
     setTransform({
       nx: nextPreset.anchorX,
@@ -251,7 +247,6 @@ export default function App() {
 
   function handleChangeMode(nextMode) {
     setMode(nextMode);
-    setGeneratedResult(null);
     setErrorMsg('');
     const nextPreset =
       nextMode === 'model'
@@ -262,21 +257,18 @@ export default function App() {
 
   function handleChangeGender(nextGender) {
     setGender(nextGender);
-    setGeneratedResult(null);
     setErrorMsg('');
     applyPresetTransform(MODEL_PRESETS[`${nextGender}_${placement}`]);
   }
 
   function handleChangePlacement(nextPlacement) {
     setPlacement(nextPlacement);
-    setGeneratedResult(null);
     setErrorMsg('');
     applyPresetTransform(MODEL_PRESETS[`${gender}_${nextPlacement}`]);
   }
 
   function handleChangeSceneId(nextSceneId) {
     setSceneId(nextSceneId);
-    setGeneratedResult(null);
     setErrorMsg('');
     const nextPreset = SCENE_PRESETS.find((s) => s.id === nextSceneId) || SCENE_PRESETS[0];
     applyPresetTransform(nextPreset);
@@ -290,15 +282,13 @@ export default function App() {
     setActiveSampleId(sample.id);
     setRawJewelrySrc(sample.src);
     setJewelryName(t(sample.nameKey));
-    setGeneratedResult(null);
     setEraserActive(false);
     setErrorMsg('');
     setCutoutOptions((prev) => ({ ...prev, manualErasePoints: [], forceRecutout: false }));
 
     if (mode === 'model' && sample.recommendedPlacement) {
       setPlacement(sample.recommendedPlacement);
-      const nextPreset = MODEL_PRESETS[`${gender}_${sample.recommendedPlacement}`];
-      applyPresetTransform(nextPreset);
+      applyPresetTransform(MODEL_PRESETS[`${gender}_${sample.recommendedPlacement}`]);
       if (sample.recommendedPlacement === 'ear') {
         setEffects((prev) => ({
           ...prev,
@@ -317,32 +307,9 @@ export default function App() {
     setActiveSampleId(null);
     setRawJewelrySrc(url);
     setJewelryName(file.name);
-    setGeneratedResult(null);
     setEraserActive(false);
     setErrorMsg('');
     setCutoutOptions((prev) => ({ ...prev, manualErasePoints: [], forceRecutout: false }));
-  }
-
-  function handleResetTransform() {
-    applyPresetTransform(activePreset);
-  }
-
-  function handleEraserClick(pt) {
-    setCutoutOptions((prev) => ({
-      ...prev,
-      manualErasePoints: [...prev.manualErasePoints, pt],
-    }));
-  }
-
-  function handleUndoEraser() {
-    setCutoutOptions((prev) => ({
-      ...prev,
-      manualErasePoints: prev.manualErasePoints.slice(0, -1),
-    }));
-  }
-
-  function handleClearEraser() {
-    setCutoutOptions((prev) => ({ ...prev, manualErasePoints: [] }));
   }
 
   const promptPreview = useMemo(() => {
@@ -368,6 +335,7 @@ export default function App() {
     setErrorMsg('');
     if (credits <= 0) {
       setErrorMsg(`${t('studio.noCreditsTitle')} — ${t('studio.noCreditsDesc')}`);
+      setActiveView('create');
       return;
     }
     if (!baseImage || !jewelryCutout) return;
@@ -380,10 +348,8 @@ export default function App() {
       let thumbDataUrl = null;
       let usedEngineLabel = t('engine.badgeInstant');
 
-      // Attempt BYOK AI provider if configured
       if (engineSettings.mode !== 'instant' && engineSettings.apiKey) {
         try {
-          // Convert cutout canvas & base image to data URLs
           const jewelryDataUrl = jewelryCutout.canvas.toDataURL('image/png');
           const refCanvas = document.createElement('canvas');
           const refW = Math.min(1024, baseImage.naturalWidth || 1024);
@@ -411,7 +377,6 @@ export default function App() {
         }
       }
 
-      // Instant Studio high-resolution local render (default or fallback)
       if (!finalDataUrl) {
         const exportCanvas = document.createElement('canvas');
         renderStudioComposition(exportCanvas, {
@@ -427,15 +392,10 @@ export default function App() {
         finalDataUrl = exportCanvas.toDataURL('image/png');
         thumbDataUrl = makeThumbnailDataUrl(exportCanvas, 480);
         usedEngineLabel = t('engine.badgeInstant');
-        // Brief tactile beat so users feel studio shutter processing
-        await new Promise((r) => setTimeout(r, 320));
+        await new Promise((r) => setTimeout(r, 260));
       }
 
-      const activeSample = SAMPLE_JEWELRY.find((s) => s.id === activeSampleId);
-      const displayTitle =
-        activeSample ? t(activeSample.nameKey) : jewelryName || (mode === 'model' ? t('common.onModel') : t('common.studioScene'));
-
-      // Capture exact offline "Before" snapshot matching the selected output frame
+      // Capture exact offline Before snapshot for Result compare slider
       const beforeCanvas = document.createElement('canvas');
       if (mode === 'model') {
         renderStudioComposition(beforeCanvas, {
@@ -452,28 +412,24 @@ export default function App() {
         beforeCanvas.width = 720;
         beforeCanvas.height = Math.round((720 * activeFormat.height) / activeFormat.width);
         const bctx = beforeCanvas.getContext('2d');
-        bctx.fillStyle = '#faf8f4';
+        bctx.fillStyle = '#ffffff';
         bctx.fillRect(0, 0, beforeCanvas.width, beforeCanvas.height);
         if (jewelryImgEl) {
           const pad = 72;
           const iw = jewelryImgEl.naturalWidth || 1024;
           const ih = jewelryImgEl.naturalHeight || 1024;
-          const sc = Math.min(
-            (beforeCanvas.width - pad * 2) / iw,
-            (beforeCanvas.height - pad * 2) / ih
-          );
+          const sc = Math.min((beforeCanvas.width - pad * 2) / iw, (beforeCanvas.height - pad * 2) / ih);
           const dw = iw * sc;
           const dh = ih * sc;
-          bctx.drawImage(
-            jewelryImgEl,
-            (beforeCanvas.width - dw) * 0.5,
-            (beforeCanvas.height - dh) * 0.5,
-            dw,
-            dh
-          );
+          bctx.drawImage(jewelryImgEl, (beforeCanvas.width - dw) * 0.5, (beforeCanvas.height - dh) * 0.5, dw, dh);
         }
       }
       const beforeDataUrl = beforeCanvas.toDataURL('image/jpeg', 0.85);
+
+      const activeSample = SAMPLE_JEWELRY.find((s) => s.id === activeSampleId);
+      const displayTitle = activeSample
+        ? t(activeSample.nameKey)
+        : jewelryName || (mode === 'model' ? t('common.onModel') : t('common.studioScene'));
 
       const record = {
         id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -510,6 +466,7 @@ export default function App() {
       setCreditLogs((prev) => [newLog, ...prev]);
 
       setGeneratedResult(record);
+      setActiveView('result');
       showToast(t('studio.savedToGallery'));
     } catch (err) {
       setErrorMsg(err?.message || 'Generation failed');
@@ -545,7 +502,7 @@ export default function App() {
     };
     await saveFolder(folder);
     setFolders((prev) => [...prev, folder]);
-    showToast(t('gallery.folderCreated'));
+    showToast(t('folders.folderCreated'));
   }
 
   async function handleRenameFolder(id, name) {
@@ -554,7 +511,7 @@ export default function App() {
     const updated = { ...existing, name, nameTh: name };
     await saveFolder(updated);
     setFolders((prev) => prev.map((f) => (f.id === id ? updated : f)));
-    showToast(t('gallery.renamedFolder'));
+    showToast(t('folders.renamedFolder'));
   }
 
   async function handleDeleteFolder(id) {
@@ -574,7 +531,10 @@ export default function App() {
     await deleteCreations(ids);
     const idSet = new Set(ids);
     setCreations((prev) => prev.filter((c) => !idSet.has(c.id)));
-    if (generatedResult && idSet.has(generatedResult.id)) setGeneratedResult(null);
+    if (generatedResult && idSet.has(generatedResult.id)) {
+      setGeneratedResult(null);
+      if (activeView === 'result') setActiveView('create');
+    }
     showToast(t('gallery.deletedToast', { count: ids.length }));
   }
 
@@ -594,24 +554,33 @@ export default function App() {
     }
     const a = document.createElement('a');
     a.href = href;
-    a.download = `atelier-gem-${item.formatId || 'photo'}-${item.id.slice(-5)}.${ext}`;
+    a.download = `jewelry-ai-${item.formatId || 'photo'}-${item.id.slice(-5)}.${ext}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     showToast(t('gallery.downloadStarted'));
   }
 
-  async function handleCopyImage(item) {
+  async function handleShare(item) {
+    if (!item?.imageDataUrl) return;
     try {
-      if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
-        showToast(t('studio.copyFailed'), 'error');
+      const blob = dataUrlToBlob(item.imageDataUrl);
+      const file = new File([blob], `jewelry-ai-${item.id.slice(-5)}.png`, { type: blob.type });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ title: t('brand.name'), files: [file] });
+        showToast(t('studio.shared'));
         return;
       }
-      const blob = dataUrlToBlob(item.imageDataUrl);
-      await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
-      showToast(t('studio.copied'));
-    } catch {
+      if (navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+        showToast(t('studio.copied'));
+        return;
+      }
       showToast(t('studio.copyFailed'), 'error');
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        showToast(t('studio.copyFailed'), 'error');
+      }
     }
   }
 
@@ -641,30 +610,25 @@ export default function App() {
     showToast(t('credits.addedPackToast', { count: pack.credits, name }));
   }
 
-  const displayJewelryName =
-    activeSampleId
-      ? t(SAMPLE_JEWELRY.find((s) => s.id === activeSampleId)?.nameKey || 'samples.hoop')
-      : jewelryName;
+  const displayJewelryName = activeSampleId
+    ? t(SAMPLE_JEWELRY.find((s) => s.id === activeSampleId)?.nameKey || 'samples.hoop')
+    : jewelryName;
 
   return (
     <div className="app-shell">
-      <Header
+      <TopBar
         t={t}
-        activeView={activeView}
-        onSelectView={setActiveView}
-        galleryCount={creations.length}
         credits={credits}
         lang={lang}
         onToggleLang={handleToggleLang}
-        engineMode={engineSettings.mode}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onGoHome={() => setActiveView('create')}
+        onGoProfile={() => setActiveView('profile')}
       />
 
       <main className="main-content">
-        {activeView === 'studio' && (
-          <StudioView
+        {activeView === 'create' && (
+          <CreateView
             t={t}
-            lang={lang}
             activeSampleId={activeSampleId}
             rawJewelrySrc={rawJewelrySrc}
             jewelryName={displayJewelryName}
@@ -686,28 +650,50 @@ export default function App() {
             onSelectFormat={setFormatId}
             transform={transform}
             onChangeTransform={setTransform}
-            onResetTransform={handleResetTransform}
+            onResetTransform={() => applyPresetTransform(activePreset)}
             cutoutOptions={cutoutOptions}
             onChangeCutoutOptions={setCutoutOptions}
             effects={effects}
             onChangeEffects={setEffects}
             eraserActive={eraserActive}
             onToggleEraser={() => setEraserActive((v) => !v)}
-            onEraserClick={handleEraserClick}
-            onUndoEraser={handleUndoEraser}
-            onClearEraser={handleClearEraser}
+            onEraserClick={(pt) =>
+              setCutoutOptions((prev) => ({
+                ...prev,
+                manualErasePoints: [...prev.manualErasePoints, pt],
+              }))
+            }
+            onUndoEraser={() =>
+              setCutoutOptions((prev) => ({
+                ...prev,
+                manualErasePoints: prev.manualErasePoints.slice(0, -1),
+              }))
+            }
+            onClearEraser={() =>
+              setCutoutOptions((prev) => ({ ...prev, manualErasePoints: [] }))
+            }
             isGenerating={isGenerating}
             onGenerate={handleGenerate}
-            generatedResult={generatedResult}
-            onClearGenerated={() => setGeneratedResult(null)}
-            folders={folders}
-            onAssignFolder={handleAssignFolder}
-            onDownload={handleDownload}
-            onCopyImage={handleCopyImage}
             errorMsg={errorMsg}
             onDismissError={() => setErrorMsg('')}
-            onGoToCredits={() => setActiveView('credits')}
+            onGoToProfile={() => setActiveView('profile')}
             credits={credits}
+          />
+        )}
+
+        {activeView === 'result' && (
+          <ResultView
+            t={t}
+            lang={lang}
+            result={generatedResult}
+            folders={folders}
+            rawJewelrySrc={rawJewelrySrc}
+            isGenerating={isGenerating}
+            onBack={() => setActiveView('create')}
+            onAssignFolder={handleAssignFolder}
+            onShare={handleShare}
+            onDownload={handleDownload}
+            onRegenerate={handleGenerate}
           />
         )}
 
@@ -717,29 +703,53 @@ export default function App() {
             lang={lang}
             creations={creations}
             folders={folders}
-            onCreateFolder={handleCreateFolder}
-            onRenameFolder={handleRenameFolder}
-            onDeleteFolder={handleDeleteFolder}
             onToggleFavorite={handleToggleFavorite}
             onAssignFolder={handleAssignFolder}
             onBulkMove={handleBulkMove}
             onBulkDelete={handleBulkDelete}
             onDownload={handleDownload}
-            onGoToStudio={() => setActiveView('studio')}
+            onGoToCreate={() => setActiveView('create')}
           />
         )}
 
-        {activeView === 'credits' && (
-          <CreditsView
+        {activeView === 'folders' && (
+          <FoldersView
             t={t}
             lang={lang}
+            creations={creations}
+            folders={folders}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onAssignFolder={handleAssignFolder}
+            onBulkMove={handleBulkMove}
+            onToggleFavorite={handleToggleFavorite}
+            onDownload={handleDownload}
+            onBulkDelete={handleBulkDelete}
+          />
+        )}
+
+        {activeView === 'profile' && (
+          <ProfileView
+            t={t}
+            lang={lang}
+            onToggleLang={handleToggleLang}
             credits={credits}
             logs={creditLogs}
+            engineMode={engineSettings.mode}
+            onOpenSettings={() => setSettingsOpen(true)}
             onClaimFree={handleClaimFreeCredits}
             onBuyDemoPack={handleBuyDemoPack}
           />
         )}
       </main>
+
+      <BottomNav
+        t={t}
+        activeView={activeView}
+        onSelectView={setActiveView}
+        galleryCount={creations.length}
+      />
 
       {settingsOpen && (
         <SettingsModal

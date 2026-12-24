@@ -164,9 +164,9 @@ export default function SettingsModal({
 
         <div className="modal-footer">
           <button type="button" className="btn-secondary" onClick={onClose}>
-            {t('gallery.cancel')}
+            {t('folders.cancel')}
           </button>
-          <button id="btn-save-engine-settings" type="button" className="btn-primary" onClick={handleSave}>
+          <button id="btn-save-engine-settings" type="button" className="btn-black-sm" onClick={handleSave}>
             {t('settings.saveBtn')}
           </button>
         </div>

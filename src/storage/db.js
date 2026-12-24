@@ -2,7 +2,7 @@ const DB_NAME = 'atelier_gem_db';
 const DB_VERSION = 1;
 
 const DEFAULT_FOLDERS = [
-  { id: 'new-collection', name: 'New Collection', nameTh: 'คอลเลกชันใหม่', isDefault: true, createdAt: 1 },
+  { id: 'collection-default', name: 'Collection', nameTh: 'คอลเลกชัน', isDefault: true, createdAt: 1 },
   { id: 'social-ads', name: 'Social Ads', nameTh: 'โฆษณาโซเชียล', isDefault: true, createdAt: 2 },
 ];
 

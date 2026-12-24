@@ -10,6 +10,10 @@ export function buildJewelryPrompt({
   const sceneDescriptions = {
     'studio-white':
       'on a clean minimalist warm alabaster matte pedestal in a luxury cyclorama studio with crisp softbox lighting and subtle gentle shadow',
+    'bust-stand':
+      'draped naturally on a minimalist matte white porcelain jewelry neck bust mannequin stand against a crisp pure white seamless studio backdrop with soft directional shadow',
+    'ear-stand':
+      'displayed cleanly on a minimalist matte white sculpted ceramic ear display block against a crisp pure white seamless studio backdrop with soft studio shadow',
     'elegant-black':
       'on a satin-matte black obsidian stone plinth under a moody warm directional spotlight with delicate surface reflection',
     marble:

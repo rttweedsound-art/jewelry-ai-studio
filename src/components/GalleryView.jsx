@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
-  FolderPlus,
+  LayoutGrid,
+  Square,
   Heart,
   Download,
   Check,
   Trash2,
   Images,
-  Pencil,
   CheckSquare,
 } from 'lucide-react';
 import PhotoModal from './PhotoModal';
@@ -16,34 +16,27 @@ export default function GalleryView({
   lang,
   creations,
   folders,
-  onCreateFolder,
-  onRenameFolder,
-  onDeleteFolder,
   onToggleFavorite,
   onAssignFolder,
   onBulkMove,
   onBulkDelete,
   onDownload,
-  onGoToStudio,
+  onGoToCreate,
 }) {
-  const [selectedFolder, setSelectedFolder] = useState('all'); // all | favorites | folderId
-  const [modeFilter, setModeFilter] = useState('all'); // all | model | scene
+  const [filterKey, setFilterKey] = useState('all'); // all | favorites | model | scene
+  const [viewMode, setViewMode] = useState('grid'); // grid | single
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
-  const [creatingFolder, setCreatingFolder] = useState(false);
-  const [newFolderName, setNewFolderName] = useState('');
   const [activePhotoId, setActivePhotoId] = useState(null);
 
   const filtered = useMemo(() => {
     return creations.filter((item) => {
-      if (selectedFolder === 'favorites' && !item.favorite) return false;
-      if (selectedFolder !== 'all' && selectedFolder !== 'favorites' && item.folderId !== selectedFolder) {
-        return false;
-      }
-      if (modeFilter !== 'all' && item.mode !== modeFilter) return false;
+      if (filterKey === 'favorites') return Boolean(item.favorite);
+      if (filterKey === 'model') return item.mode === 'model';
+      if (filterKey === 'scene') return item.mode === 'scene';
       return true;
     });
-  }, [creations, selectedFolder, modeFilter]);
+  }, [creations, filterKey]);
 
   const activePhoto = useMemo(
     () => creations.find((c) => c.id === activePhotoId) || null,
@@ -64,19 +57,10 @@ export default function GalleryView({
     setSelectedIds(new Set());
   }
 
-  function handleCreateFolderSubmit(e) {
-    e.preventDefault();
-    const name = newFolderName.trim();
-    if (!name) return;
-    onCreateFolder(name);
-    setNewFolderName('');
-    setCreatingFolder(false);
-  }
-
   function handleDownloadSelected() {
     const chosen = creations.filter((c) => selectedIds.has(c.id));
     chosen.forEach((item, idx) => {
-      setTimeout(() => onDownload(item, 'png'), idx * 200);
+      setTimeout(() => onDownload(item, 'png'), idx * 180);
     });
   }
 
@@ -87,26 +71,49 @@ export default function GalleryView({
     exitBulk();
   }
 
+  function getCardTitle(item) {
+    if (item.mode === 'model' && item.placement && item.gender) {
+      const g = item.gender === 'male' ? 'Male' : 'Female';
+      const p = item.placement.charAt(0).toUpperCase() + item.placement.slice(1);
+      return t(`gallery.model${p}${g}`);
+    }
+    if (item.mode === 'scene' && item.sceneId) {
+      return t(`scenes.${item.sceneId}.name`);
+    }
+    return item.title || item.formatLabel;
+  }
+
   return (
     <section aria-label={t('gallery.title')}>
-      <div className="page-header">
+      <div className="page-top-row">
         <div>
-          <h2 className="page-title">{t('gallery.title')}</h2>
-          <p className="page-subtitle">{t('gallery.subtitle')}</p>
+          <h2 className="page-title-lg">{t('gallery.title')}</h2>
+          <p className="page-subtitle">
+            {t('gallery.designsGenerated', { count: creations.length })}
+          </p>
         </div>
 
         <div className="inline-btn-row">
-          <select
-            id="gallery-mode-filter"
-            className="inline-select"
-            value={modeFilter}
-            onChange={(e) => setModeFilter(e.target.value)}
-            aria-label={t('modal.mode')}
-          >
-            <option value="all">{t('gallery.filterAll')}</option>
-            <option value="model">{t('gallery.filterModel')}</option>
-            <option value="scene">{t('gallery.filterScene')}</option>
-          </select>
+          <div className="view-switcher-pill" role="group" aria-label="View layout">
+            <button
+              id="gallery-view-grid"
+              type="button"
+              className={`view-switch-btn ${viewMode === 'grid' ? 'active' : ''}`}
+              title={t('gallery.gridView')}
+              onClick={() => setViewMode('grid')}
+            >
+              <LayoutGrid size={16} />
+            </button>
+            <button
+              id="gallery-view-single"
+              type="button"
+              className={`view-switch-btn ${viewMode === 'single' ? 'active' : ''}`}
+              title={t('gallery.singleView')}
+              onClick={() => setViewMode('single')}
+            >
+              <Square size={16} />
+            </button>
+          </div>
 
           <button
             id="btn-bulk-select"
@@ -114,130 +121,48 @@ export default function GalleryView({
             className={`btn-secondary ${bulkMode ? 'active' : ''}`}
             onClick={() => (bulkMode ? exitBulk() : setBulkMode(true))}
           >
-            <CheckSquare size={15} />
+            <CheckSquare size={14} />
             <span>{bulkMode ? t('gallery.exitBulk') : t('gallery.bulkSelect')}</span>
           </button>
         </div>
       </div>
 
-      {/* Folder chips & creator */}
-      <div className="folder-toolbar">
-        <div className="folder-chips">
-          <button
-            id="folder-chip-all"
-            type="button"
-            className={`folder-chip ${selectedFolder === 'all' ? 'active' : ''}`}
-            onClick={() => setSelectedFolder('all')}
-          >
-            <span>{t('gallery.allPhotos')}</span>
-            <span className="mono-num" style={{ opacity: 0.72, fontSize: 11 }}>
-              {creations.length}
-            </span>
-          </button>
-
-          <button
-            id="folder-chip-favorites"
-            type="button"
-            className={`folder-chip ${selectedFolder === 'favorites' ? 'active' : ''}`}
-            onClick={() => setSelectedFolder('favorites')}
-          >
-            <Heart size={13} />
-            <span>{t('gallery.favorites')}</span>
-          </button>
-
-          {folders.map((folder) => {
-            const label = lang === 'th' ? folder.nameTh || folder.name : folder.name;
-            const count = creations.filter((c) => c.folderId === folder.id).length;
-            return (
-              <div
-                key={folder.id}
-                className={`folder-chip ${selectedFolder === folder.id ? 'active' : ''}`}
-                role="button"
-                tabIndex={0}
-                onClick={() => setSelectedFolder(folder.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setSelectedFolder(folder.id);
-                  }
-                }}
-              >
-                <span>{label}</span>
-                <span className="mono-num" style={{ opacity: 0.72, fontSize: 11 }}>
-                  {count}
-                </span>
-                {!folder.isDefault && (
-                  <span className="folder-chip-actions" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      className="chip-mini-btn"
-                      title={t('gallery.renamePrompt')}
-                      onClick={() => {
-                        const next = window.prompt(t('gallery.renamePrompt'), label);
-                        if (next && next.trim()) onRenameFolder(folder.id, next.trim());
-                      }}
-                    >
-                      <Pencil size={11} />
-                    </button>
-                    <button
-                      type="button"
-                      className="chip-mini-btn"
-                      title={t('modal.delete')}
-                      onClick={() => {
-                        if (window.confirm(t('gallery.deleteFolderConfirm'))) {
-                          onDeleteFolder(folder.id);
-                          if (selectedFolder === folder.id) setSelectedFolder('all');
-                        }
-                      }}
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {creatingFolder ? (
-          <form className="new-folder-form" onSubmit={handleCreateFolderSubmit}>
-            <input
-              id="new-folder-input"
-              type="text"
-              className="text-input"
-              placeholder={t('gallery.folderPlaceholder')}
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              autoFocus
-            />
-            <button id="btn-confirm-create-folder" type="submit" className="btn-dark">
-              {t('gallery.createFolder')}
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => {
-                setCreatingFolder(false);
-                setNewFolderName('');
-              }}
-            >
-              {t('gallery.cancel')}
-            </button>
-          </form>
-        ) : (
-          <button
-            id="btn-new-folder"
-            type="button"
-            className="btn-secondary"
-            onClick={() => setCreatingFolder(true)}
-          >
-            <FolderPlus size={15} />
-            <span>{t('gallery.newFolder')}</span>
-          </button>
-        )}
+      <div className="filter-strip">
+        <button
+          id="filter-all"
+          type="button"
+          className={`filter-chip ${filterKey === 'all' ? 'active' : ''}`}
+          onClick={() => setFilterKey('all')}
+        >
+          {t('gallery.allPhotos')}
+        </button>
+        <button
+          id="filter-favorites"
+          type="button"
+          className={`filter-chip ${filterKey === 'favorites' ? 'active' : ''}`}
+          onClick={() => setFilterKey('favorites')}
+        >
+          <Heart size={13} />
+          <span>{t('gallery.favorites')}</span>
+        </button>
+        <button
+          id="filter-model"
+          type="button"
+          className={`filter-chip ${filterKey === 'model' ? 'active' : ''}`}
+          onClick={() => setFilterKey('model')}
+        >
+          {t('gallery.filterModel')}
+        </button>
+        <button
+          id="filter-scene"
+          type="button"
+          className={`filter-chip ${filterKey === 'scene' ? 'active' : ''}`}
+          onClick={() => setFilterKey('scene')}
+        >
+          {t('gallery.filterScene')}
+        </button>
       </div>
 
-      {/* Bulk action bar */}
       {bulkMode && (
         <div className="bulk-bar" id="gallery-bulk-bar">
           <div className="inline-btn-row">
@@ -256,7 +181,7 @@ export default function GalleryView({
           <div className="inline-btn-row">
             <select
               className="inline-select"
-              defaultValue=""
+              defaultValue="__prompt"
               disabled={selectedIds.size === 0}
               onChange={(e) => {
                 if (e.target.value === '__prompt') return;
@@ -294,7 +219,6 @@ export default function GalleryView({
         </div>
       )}
 
-      {/* Gallery grid or empty state */}
       {filtered.length === 0 ? (
         <div className="empty-state">
           <div className="empty-icon">
@@ -302,12 +226,12 @@ export default function GalleryView({
           </div>
           <h3>{t('gallery.emptyTitle')}</h3>
           <p>{t('gallery.emptyDesc')}</p>
-          <button type="button" className="btn-primary" onClick={onGoToStudio}>
+          <button type="button" className="btn-black-sm" onClick={onGoToCreate}>
             {t('gallery.goToStudio')}
           </button>
         </div>
       ) : (
-        <div className="gallery-grid">
+        <div className={`gallery-grid ${viewMode === 'single' ? 'single-col' : ''}`}>
           {filtered.map((item) => {
             const isSelected = selectedIds.has(item.id);
             return (
@@ -321,49 +245,40 @@ export default function GalleryView({
                 >
                   <img
                     src={item.thumbDataUrl || item.imageDataUrl}
-                    alt={item.title || item.formatLabel}
+                    alt={getCardTitle(item)}
                   />
 
-                  {bulkMode && (
-                    <span className={`gallery-check ${isSelected ? 'checked' : ''}`}>
-                      {isSelected && <Check size={14} />}
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    className={`gallery-dot-select ${isSelected ? 'checked' : ''}`}
+                    aria-label={t('gallery.bulkSelect')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!bulkMode) setBulkMode(true);
+                      toggleSelect(item.id);
+                    }}
+                  >
+                    {isSelected && <Check size={13} strokeWidth={3} />}
+                  </button>
 
                   {!bulkMode && (
-                    <div
-                      className="gallery-overlay-actions"
-                      onClick={(e) => e.stopPropagation()}
+                    <button
+                      type="button"
+                      className={`gallery-fav-btn ${item.favorite ? 'active' : ''}`}
+                      title={item.favorite ? t('gallery.unfavorite') : t('gallery.favorite')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleFavorite(item.id);
+                      }}
                     >
-                      <button
-                        type="button"
-                        className={`thumb-action-btn ${item.favorite ? 'fav-active' : ''}`}
-                        title={item.favorite ? t('gallery.unfavorite') : t('gallery.favorite')}
-                        onClick={() => onToggleFavorite(item.id)}
-                      >
-                        <Heart size={14} fill={item.favorite ? 'currentColor' : 'none'} />
-                      </button>
-                      <button
-                        type="button"
-                        className="thumb-action-btn"
-                        title={t('gallery.quickDownload')}
-                        onClick={() => onDownload(item, 'png')}
-                      >
-                        <Download size={14} />
-                      </button>
-                    </div>
+                      <Heart size={13} fill={item.favorite ? 'currentColor' : 'none'} />
+                    </button>
                   )}
                 </div>
 
                 <div className="gallery-meta">
-                  <div style={{ minWidth: 0 }}>
-                    <div className="gallery-meta-title">
-                      {item.title || (item.mode === 'model' ? t('common.onModel') : t('common.studioScene'))}
-                    </div>
-                    <div className="gallery-meta-sub">
-                      {item.ratio} · {item.width}×{item.height}
-                    </div>
-                  </div>
+                  <div className="gallery-card-title">{getCardTitle(item)}</div>
+                  <div className="gallery-card-sub">{item.formatLabel}</div>
                 </div>
               </article>
             );

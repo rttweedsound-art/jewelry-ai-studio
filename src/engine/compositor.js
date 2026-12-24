@@ -261,14 +261,14 @@ export function renderStudioComposition(targetCanvas, state) {
     jctx.restore();
   }
 
-  // Subtle neck-side wrap fade so flat necklace chain tips tuck behind the sides of the neck
-  if (mode === 'model' && preset?.placement === 'neck') {
+  // Subtle neck-side wrap fade so flat necklace chain tips tuck behind the sides of the neck / bust stand
+  if ((mode === 'model' && preset?.placement === 'neck') || (mode === 'scene' && preset?.id === 'bust-stand')) {
     jctx.save();
     jctx.globalCompositeOperation = 'destination-in';
     const neckMask = jctx.createLinearGradient(0, jPad, 0, jPad + targetH);
     neckMask.addColorStop(0, 'rgba(255,255,255,0)');
-    neckMask.addColorStop(0.18, 'rgba(255,255,255,0.68)');
-    neckMask.addColorStop(0.34, 'rgba(255,255,255,1)');
+    neckMask.addColorStop(0.22, 'rgba(255,255,255,0.62)');
+    neckMask.addColorStop(0.38, 'rgba(255,255,255,1)');
     neckMask.addColorStop(1, 'rgba(255,255,255,1)');
     jctx.fillStyle = neckMask;
     jctx.fillRect(0, 0, jw, jh);
@@ -282,10 +282,9 @@ export function renderStudioComposition(targetCanvas, state) {
   ctx.drawImage(jc, -jw * 0.5, -jh * 0.5);
   ctx.restore();
 
-  // 5. Through-the-Lobe Hoop Occlusion (ear models only!)
+  // 5. Through-the-Lobe Hoop Occlusion (human ear models & sculptural ear stand)
   if (
-    mode === 'model' &&
-    preset?.placement === 'ear' &&
+    ((mode === 'model' && preset?.placement === 'ear') || (mode === 'scene' && preset?.id === 'ear-stand')) &&
     effects?.hoopThroughLobe &&
     preset?.lobeClip
   ) {

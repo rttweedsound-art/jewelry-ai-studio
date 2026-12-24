@@ -103,7 +103,7 @@ export default function PhotoModal({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
                 <button
                   type="button"
-                  className="btn-dark"
+                  className="btn-black-sm"
                   onClick={() => onDownload(item, 'png')}
                 >
                   <Download size={15} />
