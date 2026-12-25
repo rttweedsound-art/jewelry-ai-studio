@@ -482,17 +482,9 @@ function aiProxyPlugin() {
                   ? envModel
                   : 'gemini-3.1-flash-image';
 
-              const testUrl = buildGeminiEndpoint(
-                baseUrl,
-                `/models/${encodeURIComponent(selectedModel)}`
-              );
-              let apiRes = await fetch(testUrl, {
-                method: 'GET',
-                headers: { 'x-goog-api-key': cleanKey },
-              });
-              let json = await apiRes.json().catch(() => ({}));
-
-              if (usingGateway && (apiRes.status === 404 || apiRes.status === 405)) {
+              let apiRes;
+              let json = {};
+              if (usingGateway) {
                 const pingUrl = buildGeminiEndpoint(
                   baseUrl,
                   '/models/gemini-3.1-flash-lite:generateContent'
@@ -504,9 +496,19 @@ function aiProxyPlugin() {
                     'x-goog-api-key': cleanKey,
                   },
                   body: JSON.stringify({
-                    contents: [{ parts: [{ text: 'ok' }] }],
+                    contents: [{ role: 'user', parts: [{ text: 'ok' }] }],
                     generationConfig: { maxOutputTokens: 1 },
                   }),
+                });
+                json = await apiRes.json().catch(() => ({}));
+              } else {
+                const testUrl = buildGeminiEndpoint(
+                  baseUrl,
+                  `/models/${encodeURIComponent(selectedModel)}`
+                );
+                apiRes = await fetch(testUrl, {
+                  method: 'GET',
+                  headers: { 'x-goog-api-key': cleanKey },
                 });
                 json = await apiRes.json().catch(() => ({}));
               }
@@ -694,7 +696,7 @@ function aiProxyPlugin() {
                 'x-goog-api-key': cleanKey,
               },
               body: JSON.stringify({
-                contents: [{ parts }],
+                contents: [{ role: 'user', parts }],
                 generationConfig,
               }),
             });

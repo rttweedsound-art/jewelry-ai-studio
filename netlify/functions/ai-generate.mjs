@@ -394,15 +394,10 @@ export default async (req) => {
             ? envModel
             : 'gemini-3.1-flash-image';
 
-        const testUrl = buildGeminiEndpoint(baseUrl, `/models/${encodeURIComponent(selectedModel)}`);
-        let apiRes = await fetch(testUrl, {
-          method: 'GET',
-          headers: { 'x-goog-api-key': cleanKey },
-        });
-        let json = await apiRes.json().catch(() => ({}));
-
-        // Some AI gateways only proxy POST :generateContent inference routes
-        if (usingGateway && (apiRes.status === 404 || apiRes.status === 405)) {
+        let apiRes;
+        let json = {};
+        if (usingGateway) {
+          // Netlify AI Gateway blocks GET /models metadata (HTTP 403); use minimal 1-token POST ping instead
           const pingUrl = buildGeminiEndpoint(baseUrl, '/models/gemini-3.1-flash-lite:generateContent');
           apiRes = await fetch(pingUrl, {
             method: 'POST',
@@ -411,9 +406,16 @@ export default async (req) => {
               'x-goog-api-key': cleanKey,
             },
             body: JSON.stringify({
-              contents: [{ parts: [{ text: 'ok' }] }],
+              contents: [{ role: 'user', parts: [{ text: 'ok' }] }],
               generationConfig: { maxOutputTokens: 1 },
             }),
+          });
+          json = await apiRes.json().catch(() => ({}));
+        } else {
+          const testUrl = buildGeminiEndpoint(baseUrl, `/models/${encodeURIComponent(selectedModel)}`);
+          apiRes = await fetch(testUrl, {
+            method: 'GET',
+            headers: { 'x-goog-api-key': cleanKey },
           });
           json = await apiRes.json().catch(() => ({}));
         }
@@ -588,7 +590,7 @@ export default async (req) => {
           'x-goog-api-key': cleanKey,
         },
         body: JSON.stringify({
-          contents: [{ parts }],
+          contents: [{ role: 'user', parts }],
           generationConfig,
         }),
       });
