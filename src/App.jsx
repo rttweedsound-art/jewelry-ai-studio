@@ -96,6 +96,15 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([bytes], { type: mime });
 }
 
+function formatAIError(rawMsg, t) {
+  const text = String(rawMsg || 'Unknown error');
+  if (/free_tier|limit:\s*0|exceeded your current quota/i.test(text)) {
+    return t('studio.freeTierQuotaError');
+  }
+  const clipped = text.length > 260 ? `${text.slice(0, 260)}…` : text;
+  return `${t('studio.aiErrorPrefix')} ${clipped}`;
+}
+
 export default function App() {
   const [lang, setLang] = useState(() => loadLang());
   const t = useMemo(() => createTranslator(lang), [lang]);
@@ -454,9 +463,10 @@ export default function App() {
           const loadedAiImg = await loadImageEl(finalDataUrl);
           thumbDataUrl = makeThumbnailDataUrl(loadedAiImg, 480);
         } catch (aiErr) {
-          const msg = `${t('studio.aiErrorPrefix')} ${aiErr.message}`;
+          const msg = formatAIError(aiErr.message, t);
           setErrorMsg(msg);
-          showToast(msg, 'error');
+          const toastMsg = msg.length > 180 ? `${msg.slice(0, 180)}…` : msg;
+          showToast(toastMsg, 'error');
           return;
         }
       } else {

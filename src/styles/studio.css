@@ -1316,11 +1316,14 @@
   border: 1px solid #fecaca;
   color: var(--danger);
   font-size: 13px;
+  line-height: 1.45;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* --------------------- Gallery View (matching photo-4) --------------------- */
@@ -2223,11 +2226,15 @@
 
 .toast {
   padding: 11px 16px;
-  border-radius: var(--radius-pill);
+  border-radius: 14px;
   background: var(--ink);
   color: #ffffff;
   font-size: 13px;
+  line-height: 1.45;
   font-weight: 500;
+  max-width: min(420px, calc(100vw - 28px));
+  word-break: break-word;
+  overflow-wrap: anywhere;
   box-shadow: var(--shadow-md);
   animation: toastIn 200ms var(--ease);
 }
