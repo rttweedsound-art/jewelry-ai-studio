@@ -11,7 +11,7 @@ import { createTranslator } from './i18n/translations';
 import { MODEL_PRESETS, SCENE_PRESETS, SAMPLE_JEWELRY, OUTPUT_FORMATS } from './data/presets';
 import { processJewelryCutout } from './engine/cutout';
 import { renderStudioComposition } from './engine/compositor';
-import { buildJewelryPrompt, generateViaAIProvider } from './engine/aiAdapter';
+import { buildJewelryPrompt, fetchAIStatus, generateViaAIProvider, getModelShortLabel } from './engine/aiAdapter';
 import {
   ensureSeeded,
   getAllCreations,
@@ -53,6 +53,24 @@ function loadImageEl(src) {
   return promise;
 }
 
+function encodeImageForAI(imgEl, maxSide = 1280, quality = 0.92) {
+  const sw = imgEl.naturalWidth || imgEl.width || 1024;
+  const sh = imgEl.naturalHeight || imgEl.height || 1024;
+  const scale = Math.min(1, maxSide / Math.max(sw, sh));
+  const w = Math.max(1, Math.round(sw * scale));
+  const h = Math.max(1, Math.round(sh * scale));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(imgEl, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', quality);
+}
+
 function makeThumbnailDataUrl(sourceCanvasOrImg, maxSide = 480) {
   const sw = sourceCanvasOrImg.width || sourceCanvasOrImg.naturalWidth || 1;
   const sh = sourceCanvasOrImg.height || sourceCanvasOrImg.naturalHeight || 1;
@@ -86,6 +104,10 @@ export default function App() {
   const [activeView, setActiveView] = useState('create'); // create | result | gallery | folders | profile
   const [credits, setCredits] = useState(() => loadCredits());
   const [engineSettings, setEngineSettings] = useState(() => loadEngineSettings());
+  const [serverAiStatus, setServerAiStatus] = useState({
+    serverProviders: { gemini: false, openai: false },
+    defaultGeminiModel: 'gemini-3.1-flash-image',
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [creations, setCreations] = useState([]);
@@ -122,6 +144,7 @@ export default function App() {
     reflection: 1.0,
     hoopThroughLobe: true,
     wrapBlend: true,
+    wrapCutoff: 0.98,
   });
 
   const activePreset = useMemo(() => {
@@ -163,6 +186,25 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    fetchAIStatus().then((status) => {
+      if (!active) return;
+      setServerAiStatus(status);
+      setEngineSettings((prev) => {
+        if (prev.hasSavedMode) return prev;
+        if (status.serverProviders.gemini) {
+          return {
+            ...prev,
+            mode: 'gemini',
+            geminiModel: status.defaultGeminiModel || prev.geminiModel,
+          };
+        }
+        if (status.serverProviders.openai) {
+          return { ...prev, mode: 'openai' };
+        }
+        return prev;
+      });
+    });
+
     (async () => {
       try {
         await ensureSeeded();
@@ -326,10 +368,16 @@ export default function App() {
   }, [activeSampleId, mode, gender, placement, sceneId, activeFormat.ratio, effects.hoopThroughLobe, jewelryName]);
 
   async function handleSaveEngineSettings(next) {
-    setEngineSettings(next);
-    saveEngineSettings(next);
+    const withFlag = { ...next, hasSavedMode: true };
+    setEngineSettings(withFlag);
+    saveEngineSettings(withFlag);
     showToast(t('settings.savedToast'));
   }
+
+  const isEngineReady =
+    engineSettings.mode !== 'instant' &&
+    (Boolean(engineSettings.apiKey) ||
+      Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]));
 
   async function handleGenerate() {
     setErrorMsg('');
@@ -348,28 +396,35 @@ export default function App() {
       let thumbDataUrl = null;
       let usedEngineLabel = t('engine.badgeInstant');
 
-      if (engineSettings.mode !== 'instant' && engineSettings.apiKey) {
+      const hasProviderKey =
+        engineSettings.mode !== 'instant' &&
+        (Boolean(engineSettings.apiKey) ||
+          Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]));
+
+      if (hasProviderKey) {
         try {
-          const jewelryDataUrl = jewelryCutout.canvas.toDataURL('image/png');
-          const refCanvas = document.createElement('canvas');
-          const refW = Math.min(1024, baseImage.naturalWidth || 1024);
-          const refH = Math.min(1024, baseImage.naturalHeight || 1024);
-          refCanvas.width = refW;
-          refCanvas.height = refH;
-          refCanvas.getContext('2d').drawImage(baseImage, 0, 0, refW, refH);
-          const referenceDataUrl = refCanvas.toDataURL('image/jpeg', 0.86);
+          // Send crisp original jewelry photo (NOT degraded 2D cutout) so AI preserves every diamond facet & prong
+          const jewelryDataUrl = jewelryImgEl
+            ? encodeImageForAI(jewelryImgEl, 1280, 0.92)
+            : jewelryCutout.canvas.toDataURL('image/png');
+          const referenceDataUrl = encodeImageForAI(baseImage, 1024, 0.88);
+          const selectedModel =
+            engineSettings.mode === 'gemini'
+              ? engineSettings.geminiModel
+              : engineSettings.openaiModel;
 
           const res = await generateViaAIProvider({
             provider: engineSettings.mode,
             apiKey: engineSettings.apiKey,
+            model: selectedModel,
             prompt: promptPreview,
             jewelryDataUrl,
             referenceDataUrl,
             aspectRatio: activeFormat.ratio,
+            imageSize: activeFormat.width >= 2048 ? '2K' : '1K',
           });
           finalDataUrl = res.imageDataUrl;
-          usedEngineLabel =
-            engineSettings.mode === 'gemini' ? t('engine.badgeGemini') : t('engine.badgeOpenai');
+          usedEngineLabel = getModelShortLabel(engineSettings.mode, res.model || selectedModel);
           const loadedAiImg = await loadImageEl(finalDataUrl);
           thumbDataUrl = makeThumbnailDataUrl(loadedAiImg, 480);
         } catch (aiErr) {
@@ -620,9 +675,12 @@ export default function App() {
         t={t}
         credits={credits}
         lang={lang}
+        engineMode={engineSettings.mode}
+        engineReady={isEngineReady}
         onToggleLang={handleToggleLang}
         onGoHome={() => setActiveView('create')}
         onGoProfile={() => setActiveView('profile')}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
       <main className="main-content">
@@ -677,6 +735,9 @@ export default function App() {
             errorMsg={errorMsg}
             onDismissError={() => setErrorMsg('')}
             onGoToProfile={() => setActiveView('profile')}
+            engineSettings={engineSettings}
+            serverAiStatus={serverAiStatus}
+            onOpenSettings={() => setSettingsOpen(true)}
             credits={credits}
           />
         )}
@@ -736,7 +797,8 @@ export default function App() {
             onToggleLang={handleToggleLang}
             credits={credits}
             logs={creditLogs}
-            engineMode={engineSettings.mode}
+            engineSettings={engineSettings}
+            serverAiStatus={serverAiStatus}
             onOpenSettings={() => setSettingsOpen(true)}
             onClaimFree={handleClaimFreeCredits}
             onBuyDemoPack={handleBuyDemoPack}
@@ -754,7 +816,9 @@ export default function App() {
       {settingsOpen && (
         <SettingsModal
           t={t}
+          lang={lang}
           engineSettings={engineSettings}
+          serverAiStatus={serverAiStatus}
           promptPreview={promptPreview}
           onSave={handleSaveEngineSettings}
           onClose={() => setSettingsOpen(false)}

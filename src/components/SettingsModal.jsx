@@ -1,19 +1,30 @@
 import { useState } from 'react';
-import { X, Copy, Check, ShieldCheck } from 'lucide-react';
+import { X, Copy, Check, ShieldCheck, Server } from 'lucide-react';
+import { GEMINI_MODELS, OPENAI_MODELS } from '../engine/aiAdapter';
 
 export default function SettingsModal({
   t,
+  lang,
   engineSettings,
+  serverAiStatus,
   promptPreview,
   onSave,
   onClose,
 }) {
   const [mode, setMode] = useState(engineSettings.mode || 'instant');
+  const [geminiModel, setGeminiModel] = useState(
+    engineSettings.geminiModel || serverAiStatus?.defaultGeminiModel || 'gemini-3.1-flash-image'
+  );
+  const [openaiModel, setOpenaiModel] = useState(engineSettings.openaiModel || 'gpt-image-1');
   const [apiKey, setApiKey] = useState(engineSettings.apiKey || '');
   const [rememberKey, setRememberKey] = useState(Boolean(engineSettings.rememberKey));
   const [copied, setCopied] = useState(false);
 
-  const needsKey = mode !== 'instant' && !apiKey.trim();
+  const serverGeminiReady = Boolean(serverAiStatus?.serverProviders?.gemini);
+  const serverOpenaiReady = Boolean(serverAiStatus?.serverProviders?.openai);
+  const currentServerReady =
+    (mode === 'gemini' && serverGeminiReady) || (mode === 'openai' && serverOpenaiReady);
+  const needsKey = mode !== 'instant' && !apiKey.trim() && !currentServerReady;
 
   async function handleCopyPrompt() {
     try {
@@ -26,7 +37,13 @@ export default function SettingsModal({
   }
 
   function handleSave() {
-    onSave({ mode, apiKey: apiKey.trim(), rememberKey });
+    onSave({
+      mode,
+      geminiModel,
+      openaiModel,
+      apiKey: apiKey.trim(),
+      rememberKey,
+    });
     onClose();
   }
 
@@ -83,9 +100,17 @@ export default function SettingsModal({
           >
             <div className="engine-card-head">
               <span>{t('settings.geminiTitle')}</span>
-              {mode === 'gemini' && (
-                <span className="nav-badge">{t('settings.activeBadge')}</span>
-              )}
+              <span className="engine-badges-row">
+                {serverGeminiReady && (
+                  <span className="server-ready-badge">
+                    <Server size={11} />
+                    <span>{t('settings.serverKeyBadge')}</span>
+                  </span>
+                )}
+                {mode === 'gemini' && (
+                  <span className="nav-badge">{t('settings.activeBadge')}</span>
+                )}
+              </span>
             </div>
             <div className="engine-card-desc">{t('settings.geminiNote')}</div>
           </button>
@@ -98,23 +123,85 @@ export default function SettingsModal({
           >
             <div className="engine-card-head">
               <span>{t('settings.openaiTitle')}</span>
-              {mode === 'openai' && (
-                <span className="nav-badge">{t('settings.activeBadge')}</span>
-              )}
+              <span className="engine-badges-row">
+                {serverOpenaiReady && (
+                  <span className="server-ready-badge">
+                    <Server size={11} />
+                    <span>{t('settings.serverKeyBadge')}</span>
+                  </span>
+                )}
+                {mode === 'openai' && (
+                  <span className="nav-badge">{t('settings.activeBadge')}</span>
+                )}
+              </span>
             </div>
             <div className="engine-card-desc">{t('settings.openaiNote')}</div>
           </button>
 
+          {mode === 'gemini' && (
+            <div className="model-select-box">
+              <label htmlFor="gemini-model-select" className="settings-field-label">
+                {t('settings.modelSelectLabel')}
+              </label>
+              <select
+                id="gemini-model-select"
+                className="text-input"
+                value={geminiModel}
+                onChange={(e) => setGeminiModel(e.target.value)}
+              >
+                {GEMINI_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <div className="model-hint-text">
+                {lang === 'th'
+                  ? GEMINI_MODELS.find((m) => m.id === geminiModel)?.descTh
+                  : GEMINI_MODELS.find((m) => m.id === geminiModel)?.descEn}
+              </div>
+            </div>
+          )}
+
+          {mode === 'openai' && (
+            <div className="model-select-box">
+              <label htmlFor="openai-model-select" className="settings-field-label">
+                {t('settings.modelSelectLabel')}
+              </label>
+              <select
+                id="openai-model-select"
+                className="text-input"
+                value={openaiModel}
+                onChange={(e) => setOpenaiModel(e.target.value)}
+              >
+                {OPENAI_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <div className="model-hint-text">
+                {lang === 'th'
+                  ? OPENAI_MODELS.find((m) => m.id === openaiModel)?.descTh
+                  : OPENAI_MODELS.find((m) => m.id === openaiModel)?.descEn}
+              </div>
+            </div>
+          )}
+
           {mode !== 'instant' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <label htmlFor="ai-api-key-input" style={{ fontSize: 12.5, fontWeight: 600 }}>
-                {t('settings.apiKeyLabel')}
+              <label htmlFor="ai-api-key-input" className="settings-field-label">
+                {currentServerReady ? t('settings.apiKeyOptionalLabel') : t('settings.apiKeyLabel')}
               </label>
               <input
                 id="ai-api-key-input"
                 type="password"
                 className="text-input"
-                placeholder={t('settings.apiKeyPlaceholder')}
+                placeholder={
+                  currentServerReady
+                    ? t('settings.serverKeyPlaceholder')
+                    : t('settings.apiKeyPlaceholder')
+                }
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 autoComplete="off"
@@ -127,8 +214,12 @@ export default function SettingsModal({
                 />
                 <span>{t('settings.rememberLocal')}</span>
               </label>
+              <div className="netlify-env-tip">
+                <Server size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>{t('settings.netlifyEnvTip')}</span>
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--ink-muted)' }}>
-                <ShieldCheck size={14} />
+                <ShieldCheck size={14} style={{ flexShrink: 0 }} />
                 <span>{t('settings.securityNote')}</span>
               </div>
               {needsKey && (

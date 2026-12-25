@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { SCENE_PRESETS, SAMPLE_JEWELRY } from '../data/presets';
+import { getModelShortLabel } from '../engine/aiAdapter';
 import StudioStage from './StudioStage';
 
 function InstagramGlyph({ size = 18 }) {
@@ -112,6 +113,9 @@ export default function CreateView({
   errorMsg,
   onDismissError,
   onGoToProfile,
+  engineSettings,
+  serverAiStatus,
+  onOpenSettings,
   credits,
 }) {
   const fileInputRef = useRef(null);
@@ -692,10 +696,65 @@ export default function CreateView({
                     />
                   </div>
                 )}
+                {showWrapToggle && effects.wrapBlend && (
+                  <div className="wrap-cutoff-box">
+                    <div className="slider-row" style={{ margin: 0 }}>
+                      <div className="slider-header">
+                        <label htmlFor="slider-wrap-cutoff">{t('studio.wrapCutoff')}</label>
+                        <span className="slider-value">
+                          {effects.wrapCutoff >= 0.98
+                            ? t('studio.wrapCutoffFull')
+                            : `${Math.round(effects.wrapCutoff * 100)}%`}
+                        </span>
+                      </div>
+                      <input
+                        id="slider-wrap-cutoff"
+                        type="range"
+                        min="0.35"
+                        max="1.0"
+                        step="0.01"
+                        className="range-input"
+                        value={effects.wrapCutoff ?? 0.98}
+                        onChange={(e) =>
+                          onChangeEffects({ ...effects, wrapCutoff: parseFloat(e.target.value) })
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
         </div>
+
+        {(() => {
+          const engMode = engineSettings?.mode || 'instant';
+          const serverReady =
+            (engMode === 'gemini' && Boolean(serverAiStatus?.serverProviders?.gemini)) ||
+            (engMode === 'openai' && Boolean(serverAiStatus?.serverProviders?.openai));
+          const aiReady = engMode !== 'instant' && (Boolean(engineSettings?.apiKey) || serverReady);
+          const activeModelId =
+            engMode === 'gemini' ? engineSettings?.geminiModel : engineSettings?.openaiModel;
+          const bannerLabel = aiReady
+            ? t('engine.bannerReady', { model: getModelShortLabel(engMode, activeModelId) })
+            : t('engine.bannerLocal');
+          return (
+            <div className={`engine-banner-strip ${aiReady ? 'ready' : ''}`}>
+              <div className="engine-banner-text">
+                <Sparkles size={15} className="engine-banner-icon" />
+                <span>{bannerLabel}</span>
+              </div>
+              <button
+                id="btn-create-engine-settings"
+                type="button"
+                className="engine-banner-btn"
+                onClick={onOpenSettings}
+              >
+                {aiReady ? t('engine.bannerChange') : t('engine.bannerAction')}
+              </button>
+            </div>
+          );
+        })()}
 
         {errorMsg && (
           <div className="inline-alert" role="alert">

@@ -1,4 +1,4 @@
-import { Coins } from 'lucide-react';
+import { Coins, Sparkles } from 'lucide-react';
 
 function DiamondIcon() {
   return (
@@ -20,7 +20,24 @@ function DiamondIcon() {
   );
 }
 
-export default function TopBar({ t, credits, lang, onToggleLang, onGoHome, onGoProfile }) {
+export default function TopBar({
+  t,
+  credits,
+  lang,
+  engineMode,
+  engineReady,
+  onToggleLang,
+  onGoHome,
+  onGoProfile,
+  onOpenSettings,
+}) {
+  const pillLabel =
+    engineMode === 'gemini' && engineReady
+      ? t('engine.pillGemini')
+      : engineMode === 'openai' && engineReady
+        ? t('engine.pillOpenai')
+        : t('engine.pillLocal');
+
   return (
     <header className="topbar">
       <div className="topbar-inner">
@@ -32,6 +49,17 @@ export default function TopBar({ t, credits, lang, onToggleLang, onGoHome, onGoP
         </button>
 
         <div className="topbar-actions">
+          <button
+            id="header-engine-pill"
+            type="button"
+            className={`engine-pill ${engineReady ? 'ai-ready' : ''}`}
+            onClick={onOpenSettings}
+            title={t('settings.title')}
+          >
+            <Sparkles size={13} />
+            <span className="engine-pill-label">{pillLabel}</span>
+          </button>
+
           <div className="lang-toggle" role="group" aria-label="Language">
             <button
               id="lang-th"

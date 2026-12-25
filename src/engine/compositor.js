@@ -99,7 +99,108 @@ export function renderStudioComposition(targetCanvas, state) {
   const flipScaleX = transform.flipX ? -1 : 1;
   const scaleFactor = Math.min(width, height) / 1080;
 
-  // 2. Surface reflection (in Studio Scene mode on reflective plinths)
+  const isHandOrWristWrap =
+    mode === 'model' &&
+    (preset?.placement === 'hand' || preset?.placement === 'wrist') &&
+    Boolean(effects?.wrapBlend);
+
+  // 2. Prepare color-graded + wrap-masked jewelry pass FIRST
+  //    so reflections and cast shadows use the EXACT visible silhouette
+  //    (eliminating phantom shadows from tucked-away rear ring arcs/necklace tips).
+  const jPad = 16;
+  const jw = Math.max(8, Math.ceil(targetW + jPad * 2));
+  const jh = Math.max(8, Math.ceil(targetH + jPad * 2));
+  const { canvas: jc, ctx: jctx } = getOrCreateScratch(jewelScratch, jw, jh);
+
+  const warmthVal = (effects?.warmth ?? 0) + (preset?.warmth ?? 0);
+  const brilliance = effects?.brilliance ?? 1.05;
+  const brightness = 0.94 + brilliance * 0.08;
+  const contrast = 0.96 + brilliance * 0.12;
+  const saturate = 0.95 + brilliance * 0.08 + Math.max(0, warmthVal * 0.008);
+  const sepia = Math.max(0, Math.min(0.28, warmthVal * 0.01));
+  const hueShift = warmthVal < 0 ? warmthVal * 0.4 : 0;
+
+  jctx.save();
+  jctx.imageSmoothingEnabled = true;
+  jctx.imageSmoothingQuality = 'high';
+  jctx.filter = `brightness(${brightness.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${saturate.toFixed(3)}) sepia(${sepia.toFixed(3)}) hue-rotate(${hueShift.toFixed(1)}deg)`;
+  jctx.drawImage(jewelryCutout.canvas, jPad, jPad, targetW, targetH);
+  jctx.restore();
+
+  // Subtle environmental light tint so piece shares scene camera temperature
+  if (preset?.ambientTint) {
+    jctx.save();
+    jctx.globalCompositeOperation = 'source-atop';
+    jctx.fillStyle = preset.ambientTint;
+    jctx.fillRect(0, 0, jw, jh);
+    jctx.restore();
+  }
+
+  // Skin Wrap Blend for rings & bracelets on hand/wrist:
+  // - Cylindrical left/right edge shading curving around finger/wrist
+  // - Gentle outer-edge alpha taper so shoulders tuck smoothly around skin
+  // - Optional rear-band vertical cutoff (wrapCutoff < 0.98) for 3/4 side-angle ring photos
+  if (isHandOrWristWrap) {
+    // Cylindrical wrap shading across band width
+    jctx.save();
+    jctx.globalCompositeOperation = 'source-atop';
+    const wrapGrad = jctx.createLinearGradient(jPad, 0, jPad + targetW, 0);
+    wrapGrad.addColorStop(0, 'rgba(38, 22, 12, 0.48)');
+    wrapGrad.addColorStop(0.18, 'rgba(38, 22, 12, 0.12)');
+    wrapGrad.addColorStop(0.5, 'rgba(255, 248, 236, 0.12)');
+    wrapGrad.addColorStop(0.82, 'rgba(38, 22, 12, 0.12)');
+    wrapGrad.addColorStop(1, 'rgba(38, 22, 12, 0.48)');
+    jctx.fillStyle = wrapGrad;
+    jctx.fillRect(jPad, jPad, targetW, targetH);
+    jctx.restore();
+
+    // Gentle left/right flank taper so band edges curve cleanly around finger/wrist sides
+    jctx.save();
+    jctx.globalCompositeOperation = 'destination-in';
+    const sideMask = jctx.createLinearGradient(jPad, 0, jPad + targetW, 0);
+    sideMask.addColorStop(0, 'rgba(255,255,255,0)');
+    sideMask.addColorStop(0.06, 'rgba(255,255,255,0.92)');
+    sideMask.addColorStop(0.11, 'rgba(255,255,255,1)');
+    sideMask.addColorStop(0.89, 'rgba(255,255,255,1)');
+    sideMask.addColorStop(0.94, 'rgba(255,255,255,0.92)');
+    sideMask.addColorStop(1, 'rgba(255,255,255,0)');
+    jctx.fillStyle = sideMask;
+    jctx.fillRect(0, 0, jw, jh);
+    jctx.restore();
+
+    // Optional bottom rear-loop tuck for 3/4 side-angle rings or bangles
+    const wrapCutoff = Number.isFinite(effects?.wrapCutoff) ? effects.wrapCutoff : 0.98;
+    if (wrapCutoff < 0.98) {
+      const fadeStart = Math.max(0.25, Math.min(0.96, wrapCutoff));
+      const fadeEnd = Math.min(1, fadeStart + 0.14);
+      jctx.save();
+      jctx.globalCompositeOperation = 'destination-in';
+      const wrapMask = jctx.createLinearGradient(0, jPad, 0, jPad + targetH);
+      wrapMask.addColorStop(0, 'rgba(255,255,255,1)');
+      wrapMask.addColorStop(fadeStart, 'rgba(255,255,255,1)');
+      wrapMask.addColorStop(fadeEnd, 'rgba(255,255,255,0)');
+      wrapMask.addColorStop(1, 'rgba(255,255,255,0)');
+      jctx.fillStyle = wrapMask;
+      jctx.fillRect(0, 0, jw, jh);
+      jctx.restore();
+    }
+  }
+
+  // Subtle neck-side wrap fade so flat necklace chain tips tuck behind neck / bust stand
+  if ((mode === 'model' && preset?.placement === 'neck') || (mode === 'scene' && preset?.id === 'bust-stand')) {
+    jctx.save();
+    jctx.globalCompositeOperation = 'destination-in';
+    const neckMask = jctx.createLinearGradient(0, jPad, 0, jPad + targetH);
+    neckMask.addColorStop(0, 'rgba(255,255,255,0)');
+    neckMask.addColorStop(0.22, 'rgba(255,255,255,0.62)');
+    neckMask.addColorStop(0.38, 'rgba(255,255,255,1)');
+    neckMask.addColorStop(1, 'rgba(255,255,255,1)');
+    jctx.fillStyle = neckMask;
+    jctx.fillRect(0, 0, jw, jh);
+    jctx.restore();
+  }
+
+  // 3. Surface reflection (in Studio Scene mode on reflective plinths) using masked jc
   const reflAmt = (effects?.reflection ?? 1) * (preset?.reflection ?? 0);
   if (mode === 'scene' && reflAmt > 0.01) {
     const pad = Math.ceil(Math.max(targetW, targetH) * 0.45);
@@ -111,7 +212,7 @@ export function renderStudioComposition(targetCanvas, state) {
     rctx.translate(sw * 0.5, sh * 0.5);
     rctx.scale(flipScaleX, -0.78);
     rctx.rotate(-rad);
-    rctx.drawImage(jewelryCutout.canvas, -targetW * 0.5, -targetH * 0.5, targetW, targetH);
+    rctx.drawImage(jc, jPad, jPad, targetW, targetH, -targetW * 0.5, -targetH * 0.5, targetW, targetH);
     rctx.restore();
 
     rctx.save();
@@ -131,7 +232,7 @@ export function renderStudioComposition(targetCanvas, state) {
     ctx.restore();
   }
 
-  // 3. Soft directional cast shadow + tighter contact ambient occlusion shadow
+  // 4. Soft directional cast shadow + tighter contact AO shadow using masked jc
   const shadowStrength = (effects?.shadow ?? 0.85) * (preset?.shadowOpacity ?? 0.5);
   if (shadowStrength > 0.01) {
     const pad = Math.ceil(Math.max(targetW, targetH) * 0.5 + 48 * scaleFactor);
@@ -143,7 +244,7 @@ export function renderStudioComposition(targetCanvas, state) {
     sctx.translate(sw * 0.5, sh * 0.5);
     sctx.rotate(rad);
     sctx.scale(flipScaleX, 1);
-    sctx.drawImage(jewelryCutout.canvas, -targetW * 0.5, -targetH * 0.5, targetW, targetH);
+    sctx.drawImage(jc, jPad, jPad, targetW, targetH, -targetW * 0.5, -targetH * 0.5, targetW, targetH);
     sctx.restore();
 
     sctx.save();
@@ -159,7 +260,7 @@ export function renderStudioComposition(targetCanvas, state) {
     // Wide cast shadow
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = Math.min(0.85, shadowStrength * 0.88);
+    ctx.globalAlpha = Math.min(0.85, shadowStrength * 0.82);
     ctx.filter = `blur(${blur.toFixed(1)}px)`;
     ctx.drawImage(sc, cx + ox - sw * 0.5, cy + oy - sh * 0.5);
     ctx.restore();
@@ -190,91 +291,37 @@ export function renderStudioComposition(targetCanvas, state) {
     } else {
       ctx.save();
       ctx.globalCompositeOperation = 'multiply';
-      ctx.globalAlpha = Math.min(0.5, shadowStrength * 0.48);
-      ctx.filter = `blur(${Math.max(1.5, blur * 0.36).toFixed(1)}px)`;
-      ctx.drawImage(sc, cx + ox * 0.35 - sw * 0.5, cy + oy * 0.35 - sh * 0.5);
+      ctx.globalAlpha = Math.min(0.48, shadowStrength * 0.46);
+      ctx.filter = `blur(${Math.max(1.5, blur * 0.34).toFixed(1)}px)`;
+      ctx.drawImage(sc, cx + ox * 0.32 - sw * 0.5, cy + oy * 0.32 - sh * 0.5);
+      ctx.restore();
+    }
+
+    // Subtle skin-contact crevice shadow beneath ring/bangle band
+    if (isHandOrWristWrap) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.globalAlpha = Math.min(0.55, shadowStrength * 0.68);
+      ctx.translate(cx + ox * 0.15, cy + oy * 0.25);
+      ctx.rotate(rad);
+      const bandOffsetY = preset.placement === 'hand' ? targetH * 0.08 : targetH * 0.04;
+      const bandRx = targetW * 0.47;
+      const bandRy = Math.max(2.5, (preset.placement === 'hand' ? targetH * 0.16 : targetH * 0.22));
+      const cg = ctx.createRadialGradient(0, bandOffsetY, bandRy * 0.15, 0, bandOffsetY, bandRx);
+      cg.addColorStop(0, preset?.shadowColor || 'rgba(42, 24, 12, 0.62)');
+      cg.addColorStop(0.62, 'rgba(42, 24, 12, 0.22)');
+      cg.addColorStop(1, 'rgba(42, 24, 12, 0)');
+      ctx.translate(0, bandOffsetY);
+      ctx.scale(1, bandRy / Math.max(1, bandRx));
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(0, 0, bandRx, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
   }
 
-  // 4. Color-graded jewelry pass (metallic brilliance + scene warmth + optional wrap blend)
-  const jPad = 16;
-  const jw = Math.max(8, Math.ceil(targetW + jPad * 2));
-  const jh = Math.max(8, Math.ceil(targetH + jPad * 2));
-  const { canvas: jc, ctx: jctx } = getOrCreateScratch(jewelScratch, jw, jh);
-
-  const warmthVal = (effects?.warmth ?? 0) + (preset?.warmth ?? 0);
-  const brilliance = effects?.brilliance ?? 1.05;
-  const brightness = 0.94 + brilliance * 0.08;
-  const contrast = 0.96 + brilliance * 0.12;
-  const saturate = 0.95 + brilliance * 0.08 + Math.max(0, warmthVal * 0.008);
-  const sepia = Math.max(0, Math.min(0.28, warmthVal * 0.01));
-  const hueShift = warmthVal < 0 ? warmthVal * 0.4 : 0;
-
-  jctx.save();
-  jctx.imageSmoothingEnabled = true;
-  jctx.imageSmoothingQuality = 'high';
-  jctx.filter = `brightness(${brightness.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${saturate.toFixed(3)}) sepia(${sepia.toFixed(3)}) hue-rotate(${hueShift.toFixed(1)}deg)`;
-  jctx.drawImage(jewelryCutout.canvas, jPad, jPad, targetW, targetH);
-  jctx.restore();
-
-  // Subtle environmental light tint so piece shares scene camera temperature
-  if (preset?.ambientTint) {
-    jctx.save();
-    jctx.globalCompositeOperation = 'source-atop';
-    jctx.fillStyle = preset.ambientTint;
-    jctx.fillRect(0, 0, jw, jh);
-    jctx.restore();
-  }
-
-  // Optional Skin Wrap Blend for rings & bracelets on hand/wrist (tucks rear arc naturally behind skin!)
-  if (
-    mode === 'model' &&
-    (preset?.placement === 'hand' || preset?.placement === 'wrist') &&
-    effects?.wrapBlend
-  ) {
-    // Softly shade outer flanks curving around finger/wrist
-    jctx.save();
-    jctx.globalCompositeOperation = 'source-atop';
-    const wrapGrad = jctx.createLinearGradient(jPad, 0, jPad + targetW, 0);
-    wrapGrad.addColorStop(0, 'rgba(32, 18, 10, 0.36)');
-    wrapGrad.addColorStop(0.20, 'rgba(32, 18, 10, 0.08)');
-    wrapGrad.addColorStop(0.5, 'rgba(255, 246, 232, 0.09)');
-    wrapGrad.addColorStop(0.80, 'rgba(32, 18, 10, 0.08)');
-    wrapGrad.addColorStop(1, 'rgba(32, 18, 10, 0.36)');
-    jctx.fillStyle = wrapGrad;
-    jctx.fillRect(jPad, jPad, targetW, targetH);
-    jctx.restore();
-
-    // Softly tuck rear underside arc of 3/4 oval ring/bangle behind the finger or wrist
-    jctx.save();
-    jctx.globalCompositeOperation = 'destination-in';
-    const fadeStart = preset.placement === 'hand' ? 0.50 : 0.48;
-    const fadeEnd = preset.placement === 'hand' ? 0.66 : 0.64;
-    const wrapMask = jctx.createLinearGradient(0, jPad, 0, jPad + targetH);
-    wrapMask.addColorStop(0, 'rgba(255,255,255,1)');
-    wrapMask.addColorStop(fadeStart, 'rgba(255,255,255,1)');
-    wrapMask.addColorStop(fadeEnd, 'rgba(255,255,255,0)');
-    wrapMask.addColorStop(1, 'rgba(255,255,255,0)');
-    jctx.fillStyle = wrapMask;
-    jctx.fillRect(0, 0, jw, jh);
-    jctx.restore();
-  }
-
-  // Subtle neck-side wrap fade so flat necklace chain tips tuck behind the sides of the neck / bust stand
-  if ((mode === 'model' && preset?.placement === 'neck') || (mode === 'scene' && preset?.id === 'bust-stand')) {
-    jctx.save();
-    jctx.globalCompositeOperation = 'destination-in';
-    const neckMask = jctx.createLinearGradient(0, jPad, 0, jPad + targetH);
-    neckMask.addColorStop(0, 'rgba(255,255,255,0)');
-    neckMask.addColorStop(0.22, 'rgba(255,255,255,0.62)');
-    neckMask.addColorStop(0.38, 'rgba(255,255,255,1)');
-    neckMask.addColorStop(1, 'rgba(255,255,255,1)');
-    jctx.fillStyle = neckMask;
-    jctx.fillRect(0, 0, jw, jh);
-    jctx.restore();
-  }
-
+  // 5. Draw final color-graded & wrap-masked jewelry piece
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(rad);
@@ -282,7 +329,7 @@ export function renderStudioComposition(targetCanvas, state) {
   ctx.drawImage(jc, -jw * 0.5, -jh * 0.5);
   ctx.restore();
 
-  // 5. Through-the-Lobe Hoop Occlusion (human ear models & sculptural ear stand)
+  // 6. Through-the-Lobe Hoop Occlusion (human ear models & sculptural ear stand)
   if (
     ((mode === 'model' && preset?.placement === 'ear') || (mode === 'scene' && preset?.id === 'ear-stand')) &&
     effects?.hoopThroughLobe &&
@@ -341,7 +388,7 @@ export function renderStudioComposition(targetCanvas, state) {
     ctx.restore();
   }
 
-  // 6. Subtle environmental finish tying jewelry & scene together
+  // 7. Subtle environmental finish tying jewelry & scene together
   if (mode === 'scene') {
     if (preset?.finish === 'vignette') {
       ctx.save();

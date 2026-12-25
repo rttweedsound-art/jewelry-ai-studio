@@ -7,6 +7,7 @@ import {
   Columns2,
   MoveHorizontal,
   CheckCircle2,
+  Sparkles,
 } from 'lucide-react';
 
 export default function ResultView({
@@ -137,10 +138,18 @@ export default function ResultView({
       </div>
 
       <div className="result-meta-bar">
-        <span className="saved-badge">
-          <CheckCircle2 size={14} />
-          <span>{t('result.savedBadge')}</span>
-        </span>
+        <div className="inline-btn-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+          <span className="saved-badge">
+            <CheckCircle2 size={14} />
+            <span>{t('result.savedBadge')}</span>
+          </span>
+          {result.engineLabel && (
+            <span className="result-engine-chip" id="result-engine-chip">
+              <Sparkles size={12} />
+              <span>{result.engineLabel}</span>
+            </span>
+          )}
+        </div>
 
         <div className="inline-btn-row">
           <select

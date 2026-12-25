@@ -1,5 +1,6 @@
 import { Sparkles, Coins, History, Cpu, Globe } from 'lucide-react';
 import { DEMO_PLANS, DEMO_PACKS } from '../data/presets';
+import { getModelShortLabel } from '../engine/aiAdapter';
 
 export default function ProfileView({
   t,
@@ -7,17 +8,21 @@ export default function ProfileView({
   onToggleLang,
   credits,
   logs,
-  engineMode,
+  engineSettings,
+  serverAiStatus,
   onOpenSettings,
   onClaimFree,
   onBuyDemoPack,
 }) {
+  const mode = engineSettings?.mode || 'instant';
+  const serverReady =
+    (mode === 'gemini' && Boolean(serverAiStatus?.serverProviders?.gemini)) ||
+    (mode === 'openai' && Boolean(serverAiStatus?.serverProviders?.openai));
+  const modelId = mode === 'gemini' ? engineSettings?.geminiModel : engineSettings?.openaiModel;
   const engineLabel =
-    engineMode === 'gemini'
-      ? t('engine.badgeGemini')
-      : engineMode === 'openai'
-        ? t('engine.badgeOpenai')
-        : t('engine.badgeInstant');
+    mode === 'instant'
+      ? t('engine.badgeInstant')
+      : `${getModelShortLabel(mode, modelId)}${serverReady ? ` · ${t('settings.serverKeyBadge')}` : ''}`;
 
   function formatLogLabel(log) {
     if (log.labelKey === 'credits.logGenerate') {

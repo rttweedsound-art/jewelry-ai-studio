@@ -10,10 +10,21 @@ const LS_KEYS = {
   credits: 'atelier_gem_credits',
   lang: 'atelier_gem_lang',
   engineMode: 'atelier_gem_engine_mode',
+  geminiModel: 'atelier_gem_gemini_model',
+  openaiModel: 'atelier_gem_openai_model',
   rememberKey: 'atelier_gem_remember_key',
   apiKeyLocal: 'atelier_gem_api_key_local',
   seeded: 'atelier_gem_seeded_v1',
 };
+
+const VALID_GEMINI_MODELS = [
+  'gemini-3.1-flash-image',
+  'gemini-3-pro-image',
+  'gemini-nano-banana-3',
+  'gemini-2.5-flash-image',
+];
+
+const VALID_OPENAI_MODELS = ['gpt-image-1', 'gpt-image-1.5'];
 
 const SS_API_KEY = 'atelier_gem_api_key_session';
 
@@ -189,21 +200,41 @@ export function saveLang(lang) {
 }
 
 export function loadEngineSettings() {
-  const mode = localStorage.getItem(LS_KEYS.engineMode) || 'instant';
+  const rawMode = localStorage.getItem(LS_KEYS.engineMode);
+  const hasSavedMode = rawMode !== null;
+  const mode = rawMode || 'instant';
+  const rawGeminiModel = localStorage.getItem(LS_KEYS.geminiModel) || '';
+  const rawOpenaiModel = localStorage.getItem(LS_KEYS.openaiModel) || '';
   const rememberKey = localStorage.getItem(LS_KEYS.rememberKey) === '1';
   const apiKey = rememberKey
     ? localStorage.getItem(LS_KEYS.apiKeyLocal) || sessionStorage.getItem(SS_API_KEY) || ''
     : sessionStorage.getItem(SS_API_KEY) || localStorage.getItem(LS_KEYS.apiKeyLocal) || '';
   return {
     mode: ['instant', 'gemini', 'openai'].includes(mode) ? mode : 'instant',
+    hasSavedMode,
+    geminiModel: VALID_GEMINI_MODELS.includes(rawGeminiModel)
+      ? rawGeminiModel
+      : 'gemini-3.1-flash-image',
+    openaiModel: VALID_OPENAI_MODELS.includes(rawOpenaiModel)
+      ? rawOpenaiModel
+      : 'gpt-image-1',
     rememberKey,
     apiKey,
   };
 }
 
-export function saveEngineSettings({ mode, rememberKey, apiKey }) {
+export function saveEngineSettings({ mode, geminiModel, openaiModel, rememberKey, apiKey }) {
   const safeMode = ['instant', 'gemini', 'openai'].includes(mode) ? mode : 'instant';
+  const safeGeminiModel = VALID_GEMINI_MODELS.includes(geminiModel)
+    ? geminiModel
+    : 'gemini-3.1-flash-image';
+  const safeOpenaiModel = VALID_OPENAI_MODELS.includes(openaiModel)
+    ? openaiModel
+    : 'gpt-image-1';
+
   localStorage.setItem(LS_KEYS.engineMode, safeMode);
+  localStorage.setItem(LS_KEYS.geminiModel, safeGeminiModel);
+  localStorage.setItem(LS_KEYS.openaiModel, safeOpenaiModel);
   localStorage.setItem(LS_KEYS.rememberKey, rememberKey ? '1' : '0');
 
   const trimmed = (apiKey || '').trim();
