@@ -10,6 +10,14 @@ export const GEMINI_MODELS = [
     descEn: 'Recommended — Fast, crisp, supports 1K/2K & exact aspect ratios',
   },
   {
+    id: 'gemini-3.1-flash-lite-image',
+    label: 'Nano Banana 2 Lite (ประหยัดเครดิต)',
+    shortLabel: 'Gemini 3.1 Lite',
+    recommended: false,
+    descTh: 'ประหยัดเครดิตที่สุด เหมาะสำหรับทดลองสวมใส่หลายมุมอย่างรวดเร็ว',
+    descEn: 'Lowest credit cost — great for fast jewelry try-on iterations',
+  },
+  {
     id: 'gemini-3-pro-image',
     label: 'Nano Banana Pro (Gemini 3 Pro)',
     shortLabel: 'Gemini 3 Pro',
@@ -37,12 +45,20 @@ export const GEMINI_MODELS = [
 
 export const OPENAI_MODELS = [
   {
+    id: 'gpt-image-2',
+    label: 'GPT Image 2 (Netlify Gateway)',
+    shortLabel: 'GPT Image 2',
+    recommended: true,
+    descTh: 'รุ่นใหม่ล่าสุดสำหรับแก้ไขและสวมใส่เครื่องประดับความคมชัดสูง',
+    descEn: 'Latest OpenAI image editing model on Netlify AI Gateway',
+  },
+  {
     id: 'gpt-image-1',
     label: 'GPT Image 1 (High Fidelity)',
     shortLabel: 'GPT Image 1',
-    recommended: true,
-    descTh: 'แนะนำ — ส่งทั้งภาพเครื่องประดับและภาพต้นแบบพร้อม input_fidelity=high',
-    descEn: 'Recommended — Dual-image edit with high input fidelity',
+    recommended: false,
+    descTh: 'ส่งทั้งภาพเครื่องประดับและภาพต้นแบบพร้อม input_fidelity=high',
+    descEn: 'Dual-image edit with high input fidelity',
   },
   {
     id: 'gpt-image-1.5',
@@ -55,6 +71,10 @@ export const OPENAI_MODELS = [
 ];
 
 export function getModelShortLabel(provider, modelId) {
+  if (provider === 'netlify-gemini') {
+    const sub = GEMINI_MODELS.find((m) => m.id === modelId)?.shortLabel || 'Gemini AI';
+    return `Netlify · ${sub}`;
+  }
   if (provider === 'gemini') {
     return GEMINI_MODELS.find((m) => m.id === modelId)?.shortLabel || 'Gemini AI';
   }
@@ -100,13 +120,33 @@ export async function fetchAIStatus() {
         gemini: Boolean(data.serverProviders.gemini),
         openai: Boolean(data.serverProviders.openai),
         comfyui: Boolean(data.serverProviders.comfyui),
+        netlifyGemini: Boolean(data.serverProviders.netlifyGemini),
+        netlifyOpenai: Boolean(data.serverProviders.netlifyOpenai),
+      },
+      gatewayStatus: {
+        geminiGateway: Boolean(data.gatewayStatus?.geminiGateway),
+        openaiGateway: Boolean(data.gatewayStatus?.openaiGateway),
+        netlifyGatewayDetected: Boolean(data.gatewayStatus?.netlifyGatewayDetected),
+        geminiOverriddenByUserEnv: Boolean(data.gatewayStatus?.geminiOverriddenByUserEnv),
       },
       defaultGeminiModel: data.defaultGeminiModel || 'gemini-3.1-flash-image',
     };
   } catch {
     return {
       endpointReachable: false,
-      serverProviders: { gemini: false, openai: false, comfyui: false },
+      serverProviders: {
+        gemini: false,
+        openai: false,
+        comfyui: false,
+        netlifyGemini: false,
+        netlifyOpenai: false,
+      },
+      gatewayStatus: {
+        geminiGateway: false,
+        openaiGateway: false,
+        netlifyGatewayDetected: false,
+        geminiOverriddenByUserEnv: false,
+      },
       defaultGeminiModel: 'gemini-3.1-flash-image',
     };
   }

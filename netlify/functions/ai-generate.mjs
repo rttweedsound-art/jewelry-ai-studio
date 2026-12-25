@@ -1,13 +1,30 @@
 const VALID_GEMINI_MODELS = [
   'gemini-3.1-flash-image',
+  'gemini-3.1-flash-lite-image',
   'gemini-3-pro-image',
   'gemini-nano-banana-3',
   'gemini-2.5-flash-image',
 ];
 
-const VALID_OPENAI_MODELS = ['gpt-image-1', 'gpt-image-1.5'];
+const VALID_OPENAI_MODELS = ['gpt-image-2', 'gpt-image-1', 'gpt-image-1.5'];
 
 const VALID_GEMINI_ASPECT_RATIOS = ['1:1', '9:16', '4:5', '3:4', '4:3', '16:9'];
+
+function buildGeminiEndpoint(baseUrl, pathAfterV1Beta) {
+  const cleanBase = String(baseUrl || 'https://generativelanguage.googleapis.com')
+    .trim()
+    .replace(/\/+$/, '');
+  const withVersion = cleanBase.endsWith('/v1beta') ? cleanBase : `${cleanBase}/v1beta`;
+  return `${withVersion}${pathAfterV1Beta.startsWith('/') ? pathAfterV1Beta : `/${pathAfterV1Beta}`}`;
+}
+
+function buildOpenAIEndpoint(baseUrl, pathAfterV1) {
+  const cleanBase = String(baseUrl || 'https://api.openai.com/v1')
+    .trim()
+    .replace(/\/+$/, '');
+  const withVersion = cleanBase.endsWith('/v1') ? cleanBase : `${cleanBase}/v1`;
+  return `${withVersion}${pathAfterV1.startsWith('/') ? pathAfterV1 : `/${pathAfterV1}`}`;
+}
 
 function getEnv(name) {
   try {
@@ -318,17 +335,58 @@ export default async (req) => {
 
     // Zero-cost connection test endpoint
     if (action === 'test') {
-      if (provider === 'gemini') {
-        const cleanKey = clientKey || getEnv('GEMINI_API_KEY');
-        if (!cleanKey) {
-          return jsonResponse(
-            {
-              error:
-                'Missing API key (enter one in Settings or set GEMINI_API_KEY in Netlify Environment Variables)',
-            },
-            400
-          );
+      if (provider === 'netlify-gemini' || provider === 'gemini') {
+        const isExplicitGateway = provider === 'netlify-gemini';
+        const gatewayBase = getEnv('GOOGLE_GEMINI_BASE_URL');
+        const serverKey = getEnv('GEMINI_API_KEY');
+        const hasNetlifyGatewayEnv = Boolean(getEnv('NETLIFY_AI_GATEWAY_KEY'));
+
+        let cleanKey = '';
+        let baseUrl = 'https://generativelanguage.googleapis.com';
+        let usingGateway = false;
+
+        if (isExplicitGateway) {
+          // Always ignore clientKey so stale browser Free-Tier keys never override Netlify AI Gateway
+          if (!gatewayBase || !serverKey) {
+            if (hasNetlifyGatewayEnv && serverKey) {
+              return jsonResponse(
+                {
+                  error:
+                    'Netlify AI Gateway for Gemini is currently overridden by a manual GEMINI_API_KEY in Netlify Environment Variables. Remove GEMINI_API_KEY from Netlify Environment Variables and redeploy to activate Netlify AI Gateway.',
+                },
+                400
+              );
+            }
+            return jsonResponse(
+              {
+                error:
+                  'Netlify AI Gateway is not active in this runtime (requires a credit-based Netlify plan with at least one production deploy).',
+              },
+              400
+            );
+          }
+          cleanKey = serverKey;
+          baseUrl = gatewayBase;
+          usingGateway = true;
+        } else if (clientKey) {
+          cleanKey = clientKey;
+          baseUrl = 'https://generativelanguage.googleapis.com';
+          usingGateway = false;
+        } else {
+          cleanKey = serverKey;
+          if (!cleanKey) {
+            return jsonResponse(
+              {
+                error:
+                  'Missing API key (enter one in Settings or set GEMINI_API_KEY in Netlify Environment Variables)',
+              },
+              400
+            );
+          }
+          baseUrl = gatewayBase || 'https://generativelanguage.googleapis.com';
+          usingGateway = Boolean(gatewayBase);
         }
+
         const envModel = getEnv('GEMINI_IMAGE_MODEL');
         const selectedModel = VALID_GEMINI_MODELS.includes(model)
           ? model
@@ -336,12 +394,30 @@ export default async (req) => {
             ? envModel
             : 'gemini-3.1-flash-image';
 
-        const testUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}`;
-        const apiRes = await fetch(testUrl, {
+        const testUrl = buildGeminiEndpoint(baseUrl, `/models/${encodeURIComponent(selectedModel)}`);
+        let apiRes = await fetch(testUrl, {
           method: 'GET',
           headers: { 'x-goog-api-key': cleanKey },
         });
-        const json = await apiRes.json().catch(() => ({}));
+        let json = await apiRes.json().catch(() => ({}));
+
+        // Some AI gateways only proxy POST :generateContent inference routes
+        if (usingGateway && (apiRes.status === 404 || apiRes.status === 405)) {
+          const pingUrl = buildGeminiEndpoint(baseUrl, '/models/gemini-3.1-flash-lite:generateContent');
+          apiRes = await fetch(pingUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': cleanKey,
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: 'ok' }] }],
+              generationConfig: { maxOutputTokens: 1 },
+            }),
+          });
+          json = await apiRes.json().catch(() => ({}));
+        }
+
         if (!apiRes.ok) {
           return jsonResponse(
             {
@@ -353,14 +429,16 @@ export default async (req) => {
         }
         return jsonResponse({
           ok: true,
-          provider: 'gemini',
+          provider,
           model: selectedModel,
           displayName: json?.displayName || selectedModel,
-          usedServerKey: !clientKey,
+          usedServerKey: isExplicitGateway || !clientKey,
+          viaNetlifyGateway: usingGateway,
         });
       }
 
       if (provider === 'openai') {
+        const gatewayBase = getEnv('OPENAI_BASE_URL');
         const cleanKey = clientKey || getEnv('OPENAI_API_KEY');
         if (!cleanKey) {
           return jsonResponse(
@@ -371,9 +449,15 @@ export default async (req) => {
             400
           );
         }
-        const selectedOpenAIModel = VALID_OPENAI_MODELS.includes(model) ? model : 'gpt-image-1';
+        const usingGateway = !clientKey && Boolean(gatewayBase);
+        const baseUrl = usingGateway ? gatewayBase : 'https://api.openai.com/v1';
+        const selectedOpenAIModel = VALID_OPENAI_MODELS.includes(model)
+          ? model
+          : usingGateway
+            ? 'gpt-image-2'
+            : 'gpt-image-1';
         const apiRes = await fetch(
-          `https://api.openai.com/v1/models/${encodeURIComponent(selectedOpenAIModel)}`,
+          buildOpenAIEndpoint(baseUrl, `/models/${encodeURIComponent(selectedOpenAIModel)}`),
           {
             method: 'GET',
             headers: { Authorization: `Bearer ${cleanKey}` },
@@ -394,6 +478,7 @@ export default async (req) => {
           provider: 'openai',
           model: selectedOpenAIModel,
           usedServerKey: !clientKey,
+          viaNetlifyGateway: usingGateway,
         });
       }
 
@@ -407,16 +492,55 @@ export default async (req) => {
 
     const ref = parseDataUrl(referenceDataUrl);
 
-    if (provider === 'gemini') {
-      const cleanKey = clientKey || getEnv('GEMINI_API_KEY');
-      if (!cleanKey) {
-        return jsonResponse(
-          {
-            error:
-              'Missing API key (enter one in Settings or set GEMINI_API_KEY / OPENAI_API_KEY in Netlify Environment Variables)',
-          },
-          400
-        );
+    if (provider === 'netlify-gemini' || provider === 'gemini') {
+      const isExplicitGateway = provider === 'netlify-gemini';
+      const gatewayBase = getEnv('GOOGLE_GEMINI_BASE_URL');
+      const serverKey = getEnv('GEMINI_API_KEY');
+      const hasNetlifyGatewayEnv = Boolean(getEnv('NETLIFY_AI_GATEWAY_KEY'));
+
+      let cleanKey = '';
+      let baseUrl = 'https://generativelanguage.googleapis.com';
+      let usingGateway = false;
+
+      if (isExplicitGateway) {
+        if (!gatewayBase || !serverKey) {
+          if (hasNetlifyGatewayEnv && serverKey) {
+            return jsonResponse(
+              {
+                error:
+                  'Netlify AI Gateway for Gemini is currently overridden by a manual GEMINI_API_KEY in Netlify Environment Variables. Remove GEMINI_API_KEY from Netlify Environment Variables and redeploy to activate Netlify AI Gateway.',
+              },
+              400
+            );
+          }
+          return jsonResponse(
+            {
+              error:
+                'Netlify AI Gateway is not active in this runtime (requires a credit-based Netlify plan with at least one production deploy).',
+            },
+            400
+          );
+        }
+        cleanKey = serverKey;
+        baseUrl = gatewayBase;
+        usingGateway = true;
+      } else if (clientKey) {
+        cleanKey = clientKey;
+        baseUrl = 'https://generativelanguage.googleapis.com';
+        usingGateway = false;
+      } else {
+        cleanKey = serverKey;
+        if (!cleanKey) {
+          return jsonResponse(
+            {
+              error:
+                'Missing API key (enter one in Settings or set GEMINI_API_KEY / OPENAI_API_KEY in Netlify Environment Variables)',
+            },
+            400
+          );
+        }
+        baseUrl = gatewayBase || 'https://generativelanguage.googleapis.com';
+        usingGateway = Boolean(gatewayBase);
       }
 
       const envModel = getEnv('GEMINI_IMAGE_MODEL');
@@ -453,7 +577,10 @@ export default async (req) => {
         generationConfig.imageConfig = imageConfig;
       }
 
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`;
+      const endpoint = buildGeminiEndpoint(
+        baseUrl,
+        `/models/${encodeURIComponent(selectedModel)}:generateContent`
+      );
       const apiRes = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -504,11 +631,13 @@ export default async (req) => {
       return jsonResponse({
         imageDataUrl: `data:${imgPart.mimeType || 'image/png'};base64,${imgPart.data}`,
         model: selectedModel,
-        usedServerKey: !clientKey,
+        usedServerKey: isExplicitGateway || !clientKey,
+        viaNetlifyGateway: usingGateway,
       });
     }
 
     if (provider === 'openai') {
+      const gatewayBase = getEnv('OPENAI_BASE_URL');
       const cleanKey = clientKey || getEnv('OPENAI_API_KEY');
       if (!cleanKey) {
         return jsonResponse(
@@ -519,8 +648,14 @@ export default async (req) => {
           400
         );
       }
+      const usingGateway = !clientKey && Boolean(gatewayBase);
+      const baseUrl = usingGateway ? gatewayBase : 'https://api.openai.com/v1';
 
-      const selectedOpenAIModel = VALID_OPENAI_MODELS.includes(model) ? model : 'gpt-image-1';
+      const selectedOpenAIModel = VALID_OPENAI_MODELS.includes(model)
+        ? model
+        : usingGateway
+          ? 'gpt-image-2'
+          : 'gpt-image-1';
       const form = new FormData();
       form.append('model', selectedOpenAIModel);
       form.append(
@@ -553,7 +688,7 @@ export default async (req) => {
         );
       }
 
-      const apiRes = await fetch('https://api.openai.com/v1/images/edits', {
+      const apiRes = await fetch(buildOpenAIEndpoint(baseUrl, '/images/edits'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${cleanKey}` },
         body: form,
@@ -577,6 +712,7 @@ export default async (req) => {
           imageDataUrl: `data:image/png;base64,${b64}`,
           model: selectedOpenAIModel,
           usedServerKey: !clientKey,
+          viaNetlifyGateway: usingGateway,
         });
       }
       if (url) {
@@ -584,6 +720,7 @@ export default async (req) => {
           imageDataUrl: url,
           model: selectedOpenAIModel,
           usedServerKey: !clientKey,
+          viaNetlifyGateway: usingGateway,
         });
       }
 

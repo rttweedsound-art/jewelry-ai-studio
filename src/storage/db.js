@@ -20,16 +20,17 @@ const LS_KEYS = {
   seeded: 'atelier_gem_seeded_v1',
 };
 
-const VALID_ENGINE_MODES = ['instant', 'gemini', 'openai', 'comfyui'];
+const VALID_ENGINE_MODES = ['instant', 'netlify-gemini', 'gemini', 'openai', 'comfyui'];
 
 const VALID_GEMINI_MODELS = [
   'gemini-3.1-flash-image',
+  'gemini-3.1-flash-lite-image',
   'gemini-3-pro-image',
   'gemini-nano-banana-3',
   'gemini-2.5-flash-image',
 ];
 
-const VALID_OPENAI_MODELS = ['gpt-image-1', 'gpt-image-1.5'];
+const VALID_OPENAI_MODELS = ['gpt-image-2', 'gpt-image-1', 'gpt-image-1.5'];
 
 const VALID_COMFY_PRESETS = ['flux2-klein', 'qwen-edit-2509', 'custom'];
 
@@ -270,7 +271,7 @@ export function saveEngineSettings({
     localStorage.setItem(LS_KEYS.comfyWorkflowJson, comfyWorkflowJson);
   }
 
-  if (safeMode !== 'comfyui' && typeof rememberKey === 'boolean') {
+  if (safeMode !== 'comfyui' && safeMode !== 'netlify-gemini' && typeof rememberKey === 'boolean') {
     localStorage.setItem(LS_KEYS.rememberKey, rememberKey ? '1' : '0');
     const trimmed = (apiKey || '').trim();
     if (rememberKey) {

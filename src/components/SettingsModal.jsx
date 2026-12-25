@@ -52,9 +52,14 @@ export default function SettingsModal({
   const serverGeminiReady = Boolean(serverAiStatus?.serverProviders?.gemini);
   const serverOpenaiReady = Boolean(serverAiStatus?.serverProviders?.openai);
   const serverComfyReady = Boolean(serverAiStatus?.serverProviders?.comfyui);
+  const serverNetlifyGeminiReady = Boolean(serverAiStatus?.serverProviders?.netlifyGemini);
+  const geminiOverriddenByUserEnv = Boolean(
+    serverAiStatus?.gatewayStatus?.geminiOverriddenByUserEnv
+  );
   const endpointUnreachable = serverAiStatus?.endpointReachable === false;
 
   const isCloudMode = mode === 'gemini' || mode === 'openai';
+  const isNetlifyGemini = mode === 'netlify-gemini';
   const currentServerReady =
     (mode === 'gemini' && serverGeminiReady) || (mode === 'openai' && serverOpenaiReady);
   const needsKey = isCloudMode && !apiKey.trim() && !currentServerReady;
@@ -153,11 +158,11 @@ export default function SettingsModal({
       return;
     }
 
-    const activeModel = mode === 'gemini' ? geminiModel : openaiModel;
+    const activeModel = mode === 'openai' ? openaiModel : geminiModel;
     try {
       const res = await testAIConnection({
         provider: mode,
-        apiKey: apiKey.trim(),
+        apiKey: mode === 'netlify-gemini' ? '' : apiKey.trim(),
         model: activeModel,
       });
       setTestResult({
@@ -257,6 +262,32 @@ export default function SettingsModal({
           </button>
 
           <button
+            id="engine-opt-netlify-gemini"
+            type="button"
+            className={`engine-card ${mode === 'netlify-gemini' ? 'active' : ''}`}
+            onClick={() => {
+              setMode('netlify-gemini');
+              resetTestOnChange();
+            }}
+          >
+            <div className="engine-card-head">
+              <span>{t('settings.netlifyGeminiTitle')}</span>
+              <span className="engine-badges-row">
+                {serverNetlifyGeminiReady && (
+                  <span className="server-ready-badge">
+                    <Server size={11} />
+                    <span>{t('settings.netlifyGeminiBadge')}</span>
+                  </span>
+                )}
+                {mode === 'netlify-gemini' && (
+                  <span className="nav-badge">{t('settings.activeBadge')}</span>
+                )}
+              </span>
+            </div>
+            <div className="engine-card-desc">{t('settings.netlifyGeminiNote')}</div>
+          </button>
+
+          <button
             id="engine-opt-comfyui"
             type="button"
             className={`engine-card ${mode === 'comfyui' ? 'active' : ''}`}
@@ -331,6 +362,81 @@ export default function SettingsModal({
             </div>
             <div className="engine-card-desc">{t('settings.openaiNote')}</div>
           </button>
+
+          {isNetlifyGemini && (
+            <div className="model-select-box" style={{ gap: 10 }}>
+              {serverNetlifyGeminiReady ? (
+                <div className="test-result-box ok" role="status">
+                  <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span>{t('settings.netlifyGeminiReadyBox')}</span>
+                </div>
+              ) : geminiOverriddenByUserEnv ? (
+                <div className="test-result-box err" role="alert">
+                  <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span>{t('settings.netlifyGeminiOverriddenWarn')}</span>
+                </div>
+              ) : (
+                <div className="test-result-box err" role="alert">
+                  <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span>{t('settings.netlifyGeminiNotActiveWarn')}</span>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label htmlFor="gemini-model-select" className="settings-field-label">
+                  {t('settings.modelSelectLabel')}
+                </label>
+                <select
+                  id="gemini-model-select"
+                  className="text-input"
+                  value={geminiModel}
+                  onChange={(e) => {
+                    setGeminiModel(e.target.value);
+                    resetTestOnChange();
+                  }}
+                >
+                  {GEMINI_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="model-hint-text">
+                  {lang === 'th'
+                    ? GEMINI_MODELS.find((m) => m.id === geminiModel)?.descTh
+                    : GEMINI_MODELS.find((m) => m.id === geminiModel)?.descEn}
+                </div>
+              </div>
+
+              <div className="inline-btn-row">
+                <button
+                  id="btn-test-ai-connection"
+                  type="button"
+                  className="btn-secondary"
+                  disabled={testing}
+                  onClick={handleTestConnection}
+                >
+                  <PlugZap size={14} />
+                  <span>{testing ? t('settings.testingBtn') : t('settings.testBtn')}</span>
+                </button>
+              </div>
+
+              {testResult && (
+                <div
+                  id="ai-test-result"
+                  className={`test-result-box ${testResult.ok ? 'ok' : 'err'}`}
+                  role={testResult.ok ? 'status' : 'alert'}
+                >
+                  {testResult.ok ? (
+                    <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  ) : (
+                    <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  )}
+                  <span>{testResult.message}</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {mode === 'comfyui' && (
             <div className="comfy-config-box">

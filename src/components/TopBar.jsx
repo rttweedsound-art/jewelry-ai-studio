@@ -32,13 +32,15 @@ export default function TopBar({
   onOpenSettings,
 }) {
   const pillLabel =
-    engineMode === 'gemini' && engineReady
-      ? t('engine.pillGemini')
-      : engineMode === 'openai' && engineReady
-        ? t('engine.pillOpenai')
-        : engineMode === 'comfyui' && engineReady
-          ? t('engine.pillComfyui')
-          : t('engine.pillLocal');
+    engineMode === 'netlify-gemini' && engineReady
+      ? t('engine.pillNetlifyGemini')
+      : engineMode === 'gemini' && engineReady
+        ? t('engine.pillGemini')
+        : engineMode === 'openai' && engineReady
+          ? t('engine.pillOpenai')
+          : engineMode === 'comfyui' && engineReady
+            ? t('engine.pillComfyui')
+            : t('engine.pillLocal');
 
   return (
     <header className="topbar">

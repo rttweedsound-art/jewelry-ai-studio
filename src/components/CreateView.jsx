@@ -732,15 +732,18 @@ export default function CreateView({
         {(() => {
           const engMode = engineSettings?.mode || 'instant';
           const serverReady =
+            (engMode === 'netlify-gemini' && Boolean(serverAiStatus?.serverProviders?.netlifyGemini)) ||
             (engMode === 'gemini' && Boolean(serverAiStatus?.serverProviders?.gemini)) ||
             (engMode === 'openai' && Boolean(serverAiStatus?.serverProviders?.openai)) ||
             (engMode === 'comfyui' && Boolean(serverAiStatus?.serverProviders?.comfyui));
           const aiReady =
             engMode === 'comfyui'
               ? Boolean(engineSettings?.comfyUrl?.trim()) || serverReady
-              : engMode !== 'instant' && (Boolean(engineSettings?.apiKey) || serverReady);
+              : engMode === 'netlify-gemini'
+                ? serverReady
+                : engMode !== 'instant' && (Boolean(engineSettings?.apiKey) || serverReady);
           const activeModelId =
-            engMode === 'gemini'
+            engMode === 'gemini' || engMode === 'netlify-gemini'
               ? engineSettings?.geminiModel
               : engMode === 'openai'
                 ? engineSettings?.openaiModel

@@ -116,7 +116,19 @@ export default function App() {
   const [engineSettings, setEngineSettings] = useState(() => loadEngineSettings());
   const [serverAiStatus, setServerAiStatus] = useState({
     endpointReachable: true,
-    serverProviders: { gemini: false, openai: false, comfyui: false },
+    serverProviders: {
+      gemini: false,
+      openai: false,
+      comfyui: false,
+      netlifyGemini: false,
+      netlifyOpenai: false,
+    },
+    gatewayStatus: {
+      geminiGateway: false,
+      openaiGateway: false,
+      netlifyGatewayDetected: false,
+      geminiOverriddenByUserEnv: false,
+    },
     defaultGeminiModel: 'gemini-3.1-flash-image',
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -214,6 +226,13 @@ export default function App() {
       setServerAiStatus(status);
       setEngineSettings((prev) => {
         if (prev.hasSavedMode) return prev;
+        if (status.serverProviders.netlifyGemini) {
+          return {
+            ...prev,
+            mode: 'netlify-gemini',
+            geminiModel: status.defaultGeminiModel || prev.geminiModel,
+          };
+        }
         if (status.serverProviders.gemini) {
           return {
             ...prev,
@@ -398,11 +417,13 @@ export default function App() {
   }
 
   const isEngineReady =
-    engineSettings.mode === 'comfyui'
-      ? Boolean(engineSettings.comfyUrl?.trim()) || Boolean(serverAiStatus?.serverProviders?.comfyui)
-      : engineSettings.mode !== 'instant' &&
-        (Boolean(engineSettings.apiKey) ||
-          Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]));
+    engineSettings.mode === 'netlify-gemini'
+      ? Boolean(serverAiStatus?.serverProviders?.netlifyGemini)
+      : engineSettings.mode === 'comfyui'
+        ? Boolean(engineSettings.comfyUrl?.trim()) || Boolean(serverAiStatus?.serverProviders?.comfyui)
+        : engineSettings.mode !== 'instant' &&
+          (Boolean(engineSettings.apiKey) ||
+            Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]));
 
   function handleSwitchToInstant() {
     const next = { ...engineSettings, mode: 'instant', hasSavedMode: true };
@@ -472,6 +493,35 @@ export default function App() {
           thumbDataUrl = makeThumbnailDataUrl(loadedAiImg, 480);
         } catch (comfyErr) {
           const msg = formatAIError(comfyErr?.message || 'ComfyUI generation failed', t);
+          setErrorMsg(msg);
+          const toastMsg = msg.length > 180 ? `${msg.slice(0, 180)}…` : msg;
+          showToast(toastMsg, 'error');
+          return;
+        }
+      } else if (engineSettings.mode === 'netlify-gemini') {
+        try {
+          const jewelryDataUrl = jewelryImgEl
+            ? encodeImageForAI(jewelryImgEl, 1280, 0.92)
+            : jewelryCutout.canvas.toDataURL('image/png');
+          const referenceDataUrl = encodeImageForAI(baseImage, 1024, 0.88);
+          const selectedModel = engineSettings.geminiModel || 'gemini-3.1-flash-image';
+
+          const res = await generateViaAIProvider({
+            provider: 'netlify-gemini',
+            apiKey: '',
+            model: selectedModel,
+            prompt: promptPreview,
+            jewelryDataUrl,
+            referenceDataUrl,
+            aspectRatio: activeFormat.ratio,
+            imageSize: activeFormat.width >= 2048 ? '2K' : '1K',
+          });
+          finalDataUrl = res.imageDataUrl;
+          usedEngineLabel = getModelShortLabel('netlify-gemini', res.model || selectedModel);
+          const loadedAiImg = await loadImageEl(finalDataUrl);
+          thumbDataUrl = makeThumbnailDataUrl(loadedAiImg, 480);
+        } catch (gwErr) {
+          const msg = formatAIError(gwErr?.message || t('studio.netlifyGatewayUnavailableError'), t);
           setErrorMsg(msg);
           const toastMsg = msg.length > 180 ? `${msg.slice(0, 180)}…` : msg;
           showToast(toastMsg, 'error');

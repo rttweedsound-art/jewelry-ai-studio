@@ -1,5 +1,6 @@
 const VALID_GEMINI_MODELS = [
   'gemini-3.1-flash-image',
+  'gemini-3.1-flash-lite-image',
   'gemini-3-pro-image',
   'gemini-nano-banana-3',
   'gemini-2.5-flash-image',
@@ -36,12 +37,29 @@ export default async (req) => {
     ? envGeminiModel
     : 'gemini-3.1-flash-image';
 
+  const hasGeminiKey = Boolean(getEnv('GEMINI_API_KEY'));
+  const hasOpenAIKey = Boolean(getEnv('OPENAI_API_KEY'));
+  const hasGeminiGateway = Boolean(getEnv('GOOGLE_GEMINI_BASE_URL') && hasGeminiKey);
+  const hasOpenAIGateway = Boolean(getEnv('OPENAI_BASE_URL') && hasOpenAIKey);
+  const hasNetlifyGatewayEnv = Boolean(
+    getEnv('NETLIFY_AI_GATEWAY_KEY') && getEnv('NETLIFY_AI_GATEWAY_URL')
+  );
+  const geminiOverriddenByUserEnv = !hasGeminiGateway && hasGeminiKey && hasNetlifyGatewayEnv;
+
   return jsonResponse({
     ok: true,
     serverProviders: {
-      gemini: Boolean(getEnv('GEMINI_API_KEY')),
-      openai: Boolean(getEnv('OPENAI_API_KEY')),
+      gemini: hasGeminiKey,
+      openai: hasOpenAIKey,
       comfyui: Boolean(getEnv('COMFYUI_URL')),
+      netlifyGemini: hasGeminiGateway,
+      netlifyOpenai: hasOpenAIGateway,
+    },
+    gatewayStatus: {
+      geminiGateway: hasGeminiGateway,
+      openaiGateway: hasOpenAIGateway,
+      netlifyGatewayDetected: hasNetlifyGatewayEnv,
+      geminiOverriddenByUserEnv,
     },
     defaultGeminiModel,
   });

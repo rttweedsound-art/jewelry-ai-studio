@@ -16,11 +16,12 @@ export default function ProfileView({
 }) {
   const mode = engineSettings?.mode || 'instant';
   const serverReady =
+    (mode === 'netlify-gemini' && Boolean(serverAiStatus?.serverProviders?.netlifyGemini)) ||
     (mode === 'gemini' && Boolean(serverAiStatus?.serverProviders?.gemini)) ||
     (mode === 'openai' && Boolean(serverAiStatus?.serverProviders?.openai)) ||
     (mode === 'comfyui' && Boolean(serverAiStatus?.serverProviders?.comfyui));
   const modelId =
-    mode === 'gemini'
+    mode === 'gemini' || mode === 'netlify-gemini'
       ? engineSettings?.geminiModel
       : mode === 'openai'
         ? engineSettings?.openaiModel
