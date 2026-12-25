@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { X, Copy, Check, ShieldCheck, Server } from 'lucide-react';
-import { GEMINI_MODELS, OPENAI_MODELS } from '../engine/aiAdapter';
+import { X, Copy, Check, ShieldCheck, Server, PlugZap, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { GEMINI_MODELS, OPENAI_MODELS, testAIConnection } from '../engine/aiAdapter';
 
 export default function SettingsModal({
   t,
@@ -19,12 +19,19 @@ export default function SettingsModal({
   const [apiKey, setApiKey] = useState(engineSettings.apiKey || '');
   const [rememberKey, setRememberKey] = useState(Boolean(engineSettings.rememberKey));
   const [copied, setCopied] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState(null); // { ok: boolean, message: string }
 
   const serverGeminiReady = Boolean(serverAiStatus?.serverProviders?.gemini);
   const serverOpenaiReady = Boolean(serverAiStatus?.serverProviders?.openai);
+  const endpointUnreachable = serverAiStatus?.endpointReachable === false;
   const currentServerReady =
     (mode === 'gemini' && serverGeminiReady) || (mode === 'openai' && serverOpenaiReady);
   const needsKey = mode !== 'instant' && !apiKey.trim() && !currentServerReady;
+
+  function resetTestOnChange() {
+    if (testResult) setTestResult(null);
+  }
 
   async function handleCopyPrompt() {
     try {
@@ -33,6 +40,33 @@ export default function SettingsModal({
       setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
+    }
+  }
+
+  async function handleTestConnection() {
+    if (mode === 'instant' || testing) return;
+    setTesting(true);
+    setTestResult(null);
+    const activeModel = mode === 'gemini' ? geminiModel : openaiModel;
+    try {
+      const res = await testAIConnection({
+        provider: mode,
+        apiKey: apiKey.trim(),
+        model: activeModel,
+      });
+      setTestResult({
+        ok: true,
+        message: t('settings.testSuccess', {
+          model: res.displayName || res.model || activeModel,
+        }),
+      });
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        message: `${t('settings.testFailed')} ${err?.message || 'Unknown error'}`,
+      });
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -77,11 +111,21 @@ export default function SettingsModal({
         </div>
 
         <div className="modal-body">
+          {endpointUnreachable && (
+            <div className="test-result-box err" role="alert">
+              <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>{t('settings.endpointUnreachableWarn')}</span>
+            </div>
+          )}
+
           <button
             id="engine-opt-instant"
             type="button"
             className={`engine-card ${mode === 'instant' ? 'active' : ''}`}
-            onClick={() => setMode('instant')}
+            onClick={() => {
+              setMode('instant');
+              resetTestOnChange();
+            }}
           >
             <div className="engine-card-head">
               <span>{t('settings.instantTitle')}</span>
@@ -96,7 +140,10 @@ export default function SettingsModal({
             id="engine-opt-gemini"
             type="button"
             className={`engine-card ${mode === 'gemini' ? 'active' : ''}`}
-            onClick={() => setMode('gemini')}
+            onClick={() => {
+              setMode('gemini');
+              resetTestOnChange();
+            }}
           >
             <div className="engine-card-head">
               <span>{t('settings.geminiTitle')}</span>
@@ -119,7 +166,10 @@ export default function SettingsModal({
             id="engine-opt-openai"
             type="button"
             className={`engine-card ${mode === 'openai' ? 'active' : ''}`}
-            onClick={() => setMode('openai')}
+            onClick={() => {
+              setMode('openai');
+              resetTestOnChange();
+            }}
           >
             <div className="engine-card-head">
               <span>{t('settings.openaiTitle')}</span>
@@ -147,7 +197,10 @@ export default function SettingsModal({
                 id="gemini-model-select"
                 className="text-input"
                 value={geminiModel}
-                onChange={(e) => setGeminiModel(e.target.value)}
+                onChange={(e) => {
+                  setGeminiModel(e.target.value);
+                  resetTestOnChange();
+                }}
               >
                 {GEMINI_MODELS.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -172,7 +225,10 @@ export default function SettingsModal({
                 id="openai-model-select"
                 className="text-input"
                 value={openaiModel}
-                onChange={(e) => setOpenaiModel(e.target.value)}
+                onChange={(e) => {
+                  setOpenaiModel(e.target.value);
+                  resetTestOnChange();
+                }}
               >
                 {OPENAI_MODELS.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -203,9 +259,41 @@ export default function SettingsModal({
                     : t('settings.apiKeyPlaceholder')
                 }
                 value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  resetTestOnChange();
+                }}
                 autoComplete="off"
               />
+
+              <div className="inline-btn-row">
+                <button
+                  id="btn-test-ai-connection"
+                  type="button"
+                  className="btn-secondary"
+                  disabled={testing || needsKey}
+                  onClick={handleTestConnection}
+                >
+                  <PlugZap size={14} />
+                  <span>{testing ? t('settings.testingBtn') : t('settings.testBtn')}</span>
+                </button>
+              </div>
+
+              {testResult && (
+                <div
+                  id="ai-test-result"
+                  className={`test-result-box ${testResult.ok ? 'ok' : 'err'}`}
+                  role={testResult.ok ? 'status' : 'alert'}
+                >
+                  {testResult.ok ? (
+                    <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  ) : (
+                    <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  )}
+                  <span>{testResult.message}</span>
+                </div>
+              )}
+
               <label className="checkbox-row">
                 <input
                   type="checkbox"

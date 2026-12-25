@@ -62,6 +62,18 @@ export function getModelShortLabel(provider, modelId) {
   return 'Instant 2D';
 }
 
+async function parseApiJson(res) {
+  const raw = await res.text().catch(() => '');
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(
+      `Server returned non-JSON response (HTTP ${res.status}) — please ensure Netlify Functions are deployed`
+    );
+  }
+}
+
 export async function fetchAIStatus() {
   try {
     const res = await fetch('/api/ai-status', {
@@ -69,20 +81,47 @@ export async function fetchAIStatus() {
       cache: 'no-store',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new Error('Non-JSON response');
+    }
     const data = await res.json();
+    if (!data || typeof data !== 'object' || !data.serverProviders) {
+      throw new Error('Invalid status payload');
+    }
     return {
+      endpointReachable: true,
       serverProviders: {
-        gemini: Boolean(data?.serverProviders?.gemini),
-        openai: Boolean(data?.serverProviders?.openai),
+        gemini: Boolean(data.serverProviders.gemini),
+        openai: Boolean(data.serverProviders.openai),
       },
-      defaultGeminiModel: data?.defaultGeminiModel || 'gemini-3.1-flash-image',
+      defaultGeminiModel: data.defaultGeminiModel || 'gemini-3.1-flash-image',
     };
   } catch {
     return {
+      endpointReachable: false,
       serverProviders: { gemini: false, openai: false },
       defaultGeminiModel: 'gemini-3.1-flash-image',
     };
   }
+}
+
+export async function testAIConnection({ provider, apiKey, model }) {
+  const res = await fetch('/api/ai-generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'test',
+      provider,
+      apiKey,
+      model,
+    }),
+  });
+  const data = await parseApiJson(res);
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return data;
 }
 
 export function buildJewelryPrompt({
@@ -175,7 +214,7 @@ export async function generateViaAIProvider({
     }),
   });
 
-  const data = await res.json().catch(() => ({}));
+  const data = await parseApiJson(res);
   if (!res.ok || !data?.imageDataUrl) {
     throw new Error(data?.error || `HTTP ${res.status}`);
   }

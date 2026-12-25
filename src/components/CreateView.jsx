@@ -116,6 +116,7 @@ export default function CreateView({
   engineSettings,
   serverAiStatus,
   onOpenSettings,
+  onUseInstantFallback,
   credits,
 }) {
   const fileInputRef = useRef(null);
@@ -757,13 +758,36 @@ export default function CreateView({
         })()}
 
         {errorMsg && (
-          <div className="inline-alert" role="alert">
+          <div id="create-error-alert" className="inline-alert" role="alert">
             <span>{errorMsg}</span>
-            <div className="inline-btn-row">
-              {credits <= 0 && (
+            <div className="inline-btn-row" style={{ flexWrap: 'wrap' }}>
+              {credits <= 0 ? (
                 <button type="button" className="btn-black-sm" onClick={onGoToProfile}>
                   {t('studio.goToCredits')}
                 </button>
+              ) : (
+                <>
+                  {onOpenSettings && (
+                    <button
+                      id="btn-error-open-settings"
+                      type="button"
+                      className="btn-black-sm"
+                      onClick={onOpenSettings}
+                    >
+                      {t('settings.openSettingsBtn')}
+                    </button>
+                  )}
+                  {engineSettings?.mode !== 'instant' && onUseInstantFallback && (
+                    <button
+                      id="btn-error-use-instant"
+                      type="button"
+                      className="btn-secondary"
+                      onClick={onUseInstantFallback}
+                    >
+                      {t('studio.switchToInstant')}
+                    </button>
+                  )}
+                </>
               )}
               <button type="button" className="btn-ghost" onClick={onDismissError}>
                 <X size={15} />

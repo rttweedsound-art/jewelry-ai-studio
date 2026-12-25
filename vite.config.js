@@ -31,6 +31,18 @@ function extFromMime(mimeType) {
   return 'jpg';
 }
 
+function extractGeminiText(json) {
+  const texts = [];
+  for (const c of json?.candidates || []) {
+    for (const p of c?.content?.parts || []) {
+      if (typeof p?.text === 'string' && p.text.trim()) {
+        texts.push(p.text.trim());
+      }
+    }
+  }
+  return texts.join(' ').slice(0, 220);
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -72,6 +84,7 @@ function aiProxyPlugin() {
         res.statusCode = 200;
         res.end(
           JSON.stringify({
+            ok: true,
             serverProviders: {
               gemini: Boolean((process.env.GEMINI_API_KEY || '').trim()),
               openai: Boolean((process.env.OPENAI_API_KEY || '').trim()),
@@ -91,6 +104,7 @@ function aiProxyPlugin() {
 
         try {
           const {
+            action,
             provider,
             apiKey,
             model,
@@ -101,6 +115,107 @@ function aiProxyPlugin() {
             imageSize,
           } = await readJsonBody(req);
 
+          const clientKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+
+          if (action === 'test') {
+            if (provider === 'gemini') {
+              const cleanKey = clientKey || (process.env.GEMINI_API_KEY || '').trim();
+              if (!cleanKey) {
+                res.statusCode = 400;
+                res.end(
+                  JSON.stringify({
+                    error:
+                      'Missing API key (enter one in Settings or set GEMINI_API_KEY in Netlify Environment Variables)',
+                  })
+                );
+                return;
+              }
+              const envModel = (process.env.GEMINI_IMAGE_MODEL || '').trim();
+              const selectedModel = VALID_GEMINI_MODELS.includes(model)
+                ? model
+                : VALID_GEMINI_MODELS.includes(envModel)
+                  ? envModel
+                  : 'gemini-3.1-flash-image';
+
+              const testUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}`;
+              const apiRes = await fetch(testUrl, {
+                method: 'GET',
+                headers: { 'x-goog-api-key': cleanKey },
+              });
+              const json = await apiRes.json().catch(() => ({}));
+              if (!apiRes.ok) {
+                res.statusCode = apiRes.status;
+                res.end(
+                  JSON.stringify({
+                    error: json?.error?.message || `Gemini API error (${apiRes.status})`,
+                    status: apiRes.status,
+                  })
+                );
+                return;
+              }
+              res.statusCode = 200;
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  provider: 'gemini',
+                  model: selectedModel,
+                  displayName: json?.displayName || selectedModel,
+                  usedServerKey: !clientKey,
+                })
+              );
+              return;
+            }
+
+            if (provider === 'openai') {
+              const cleanKey = clientKey || (process.env.OPENAI_API_KEY || '').trim();
+              if (!cleanKey) {
+                res.statusCode = 400;
+                res.end(
+                  JSON.stringify({
+                    error:
+                      'Missing API key (enter one in Settings or set OPENAI_API_KEY in Netlify Environment Variables)',
+                  })
+                );
+                return;
+              }
+              const selectedOpenAIModel = VALID_OPENAI_MODELS.includes(model)
+                ? model
+                : 'gpt-image-1';
+              const apiRes = await fetch(
+                `https://api.openai.com/v1/models/${encodeURIComponent(selectedOpenAIModel)}`,
+                {
+                  method: 'GET',
+                  headers: { Authorization: `Bearer ${cleanKey}` },
+                }
+              );
+              const json = await apiRes.json().catch(() => ({}));
+              if (!apiRes.ok) {
+                res.statusCode = apiRes.status;
+                res.end(
+                  JSON.stringify({
+                    error: json?.error?.message || `OpenAI API error (${apiRes.status})`,
+                    status: apiRes.status,
+                  })
+                );
+                return;
+              }
+              res.statusCode = 200;
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  provider: 'openai',
+                  model: selectedOpenAIModel,
+                  usedServerKey: !clientKey,
+                })
+              );
+              return;
+            }
+
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: `Unsupported provider: ${provider}` }));
+            return;
+          }
+
           const jewel = parseDataUrl(jewelryDataUrl);
           if (!jewel) {
             res.statusCode = 400;
@@ -109,7 +224,6 @@ function aiProxyPlugin() {
           }
 
           const ref = parseDataUrl(referenceDataUrl);
-          const clientKey = typeof apiKey === 'string' ? apiKey.trim() : '';
 
           if (provider === 'gemini') {
             const cleanKey = clientKey || (process.env.GEMINI_API_KEY || '').trim();
@@ -161,10 +275,13 @@ function aiProxyPlugin() {
               generationConfig.imageConfig = imageConfig;
             }
 
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`;
             const apiRes = await fetch(endpoint, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': cleanKey,
+              },
               body: JSON.stringify({
                 contents: [{ parts }],
                 generationConfig,
@@ -196,8 +313,15 @@ function aiProxyPlugin() {
             }
 
             if (!imgPart) {
+              const refusalText = extractGeminiText(json);
               res.statusCode = 502;
-              res.end(JSON.stringify({ error: 'Gemini response did not include an image' }));
+              res.end(
+                JSON.stringify({
+                  error: refusalText
+                    ? `Gemini did not return an image: ${refusalText}`
+                    : 'Gemini response did not include an image',
+                })
+              );
               return;
             }
 

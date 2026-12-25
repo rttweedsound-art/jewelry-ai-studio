@@ -9,6 +9,17 @@ const VALID_OPENAI_MODELS = ['gpt-image-1', 'gpt-image-1.5'];
 
 const VALID_GEMINI_ASPECT_RATIOS = ['1:1', '9:16', '4:5', '3:4', '4:3', '16:9'];
 
+function getEnv(name) {
+  try {
+    const netlifyVal = globalThis.Netlify?.env?.get?.(name);
+    if (typeof netlifyVal === 'string' && netlifyVal.trim()) return netlifyVal.trim();
+  } catch {
+    // Fallback to process.env outside Netlify Functions runtime
+  }
+  const procVal = typeof process !== 'undefined' ? process.env?.[name] : '';
+  return typeof procVal === 'string' ? procVal.trim() : '';
+}
+
 function parseDataUrl(dataUrl) {
   if (!dataUrl || typeof dataUrl !== 'string') return null;
   const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
@@ -28,16 +39,24 @@ function extFromMime(mimeType) {
   return 'jpg';
 }
 
+function extractGeminiText(json) {
+  const texts = [];
+  for (const c of json?.candidates || []) {
+    for (const p of c?.content?.parts || []) {
+      if (typeof p?.text === 'string' && p.text.trim()) {
+        texts.push(p.text.trim());
+      }
+    }
+  }
+  return texts.join(' ').slice(0, 220);
+}
+
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
   });
 }
-
-export const config = {
-  path: '/api/ai-generate',
-};
 
 export default async (req) => {
   if (req.method !== 'POST') {
@@ -51,6 +70,7 @@ export default async (req) => {
     }
 
     const {
+      action,
       provider,
       apiKey,
       model,
@@ -61,16 +81,101 @@ export default async (req) => {
       imageSize,
     } = body;
 
+    const clientKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+
+    // Zero-cost connection test endpoint
+    if (action === 'test') {
+      if (provider === 'gemini') {
+        const cleanKey = clientKey || getEnv('GEMINI_API_KEY');
+        if (!cleanKey) {
+          return jsonResponse(
+            {
+              error:
+                'Missing API key (enter one in Settings or set GEMINI_API_KEY in Netlify Environment Variables)',
+            },
+            400
+          );
+        }
+        const envModel = getEnv('GEMINI_IMAGE_MODEL');
+        const selectedModel = VALID_GEMINI_MODELS.includes(model)
+          ? model
+          : VALID_GEMINI_MODELS.includes(envModel)
+            ? envModel
+            : 'gemini-3.1-flash-image';
+
+        const testUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}`;
+        const apiRes = await fetch(testUrl, {
+          method: 'GET',
+          headers: { 'x-goog-api-key': cleanKey },
+        });
+        const json = await apiRes.json().catch(() => ({}));
+        if (!apiRes.ok) {
+          return jsonResponse(
+            {
+              error: json?.error?.message || `Gemini API error (${apiRes.status})`,
+              status: apiRes.status,
+            },
+            apiRes.status
+          );
+        }
+        return jsonResponse({
+          ok: true,
+          provider: 'gemini',
+          model: selectedModel,
+          displayName: json?.displayName || selectedModel,
+          usedServerKey: !clientKey,
+        });
+      }
+
+      if (provider === 'openai') {
+        const cleanKey = clientKey || getEnv('OPENAI_API_KEY');
+        if (!cleanKey) {
+          return jsonResponse(
+            {
+              error:
+                'Missing API key (enter one in Settings or set OPENAI_API_KEY in Netlify Environment Variables)',
+            },
+            400
+          );
+        }
+        const selectedOpenAIModel = VALID_OPENAI_MODELS.includes(model) ? model : 'gpt-image-1';
+        const apiRes = await fetch(
+          `https://api.openai.com/v1/models/${encodeURIComponent(selectedOpenAIModel)}`,
+          {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${cleanKey}` },
+          }
+        );
+        const json = await apiRes.json().catch(() => ({}));
+        if (!apiRes.ok) {
+          return jsonResponse(
+            {
+              error: json?.error?.message || `OpenAI API error (${apiRes.status})`,
+              status: apiRes.status,
+            },
+            apiRes.status
+          );
+        }
+        return jsonResponse({
+          ok: true,
+          provider: 'openai',
+          model: selectedOpenAIModel,
+          usedServerKey: !clientKey,
+        });
+      }
+
+      return jsonResponse({ error: `Unsupported provider: ${provider}` }, 400);
+    }
+
     const jewel = parseDataUrl(jewelryDataUrl);
     if (!jewel) {
       return jsonResponse({ error: 'Invalid jewelry image data URL' }, 400);
     }
 
     const ref = parseDataUrl(referenceDataUrl);
-    const clientKey = typeof apiKey === 'string' ? apiKey.trim() : '';
 
     if (provider === 'gemini') {
-      const cleanKey = clientKey || (process.env.GEMINI_API_KEY || '').trim();
+      const cleanKey = clientKey || getEnv('GEMINI_API_KEY');
       if (!cleanKey) {
         return jsonResponse(
           {
@@ -81,7 +186,7 @@ export default async (req) => {
         );
       }
 
-      const envModel = (process.env.GEMINI_IMAGE_MODEL || '').trim();
+      const envModel = getEnv('GEMINI_IMAGE_MODEL');
       const selectedModel = VALID_GEMINI_MODELS.includes(model)
         ? model
         : VALID_GEMINI_MODELS.includes(envModel)
@@ -115,10 +220,13 @@ export default async (req) => {
         generationConfig.imageConfig = imageConfig;
       }
 
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`;
       const apiRes = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cleanKey,
+        },
         body: JSON.stringify({
           contents: [{ parts }],
           generationConfig,
@@ -149,7 +257,15 @@ export default async (req) => {
       }
 
       if (!imgPart) {
-        return jsonResponse({ error: 'Gemini response did not include an image' }, 502);
+        const refusalText = extractGeminiText(json);
+        return jsonResponse(
+          {
+            error: refusalText
+              ? `Gemini did not return an image: ${refusalText}`
+              : 'Gemini response did not include an image',
+          },
+          502
+        );
       }
 
       return jsonResponse({
@@ -160,7 +276,7 @@ export default async (req) => {
     }
 
     if (provider === 'openai') {
-      const cleanKey = clientKey || (process.env.OPENAI_API_KEY || '').trim();
+      const cleanKey = clientKey || getEnv('OPENAI_API_KEY');
       if (!cleanKey) {
         return jsonResponse(
           {

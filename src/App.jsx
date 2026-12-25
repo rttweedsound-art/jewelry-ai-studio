@@ -105,6 +105,7 @@ export default function App() {
   const [credits, setCredits] = useState(() => loadCredits());
   const [engineSettings, setEngineSettings] = useState(() => loadEngineSettings());
   const [serverAiStatus, setServerAiStatus] = useState({
+    endpointReachable: true,
     serverProviders: { gemini: false, openai: false },
     defaultGeminiModel: 'gemini-3.1-flash-image',
   });
@@ -183,6 +184,17 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    let active = true;
+    fetchAIStatus().then((status) => {
+      if (active) setServerAiStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [settingsOpen]);
 
   useEffect(() => {
     let active = true;
@@ -379,6 +391,14 @@ export default function App() {
     (Boolean(engineSettings.apiKey) ||
       Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]));
 
+  function handleSwitchToInstant() {
+    const next = { ...engineSettings, mode: 'instant', hasSavedMode: true };
+    setEngineSettings(next);
+    saveEngineSettings(next);
+    setErrorMsg('');
+    showToast(t('settings.savedToast'));
+  }
+
   async function handleGenerate() {
     setErrorMsg('');
     if (credits <= 0) {
@@ -396,12 +416,18 @@ export default function App() {
       let thumbDataUrl = null;
       let usedEngineLabel = t('engine.badgeInstant');
 
-      const hasProviderKey =
-        engineSettings.mode !== 'instant' &&
-        (Boolean(engineSettings.apiKey) ||
-          Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]));
+      if (engineSettings.mode !== 'instant') {
+        const hasProviderKey =
+          Boolean(engineSettings.apiKey) ||
+          Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]);
 
-      if (hasProviderKey) {
+        if (!hasProviderKey) {
+          const msg = t('studio.missingAiKeyError');
+          setErrorMsg(msg);
+          showToast(msg, 'error');
+          return;
+        }
+
         try {
           // Send crisp original jewelry photo (NOT degraded 2D cutout) so AI preserves every diamond facet & prong
           const jewelryDataUrl = jewelryImgEl
@@ -428,11 +454,12 @@ export default function App() {
           const loadedAiImg = await loadImageEl(finalDataUrl);
           thumbDataUrl = makeThumbnailDataUrl(loadedAiImg, 480);
         } catch (aiErr) {
-          setErrorMsg(`${t('studio.aiErrorPrefix')} ${aiErr.message} (${t('studio.aiFallbackNote')})`);
+          const msg = `${t('studio.aiErrorPrefix')} ${aiErr.message}`;
+          setErrorMsg(msg);
+          showToast(msg, 'error');
+          return;
         }
-      }
-
-      if (!finalDataUrl) {
+      } else {
         const exportCanvas = document.createElement('canvas');
         renderStudioComposition(exportCanvas, {
           width: activeFormat.width,
@@ -738,6 +765,7 @@ export default function App() {
             engineSettings={engineSettings}
             serverAiStatus={serverAiStatus}
             onOpenSettings={() => setSettingsOpen(true)}
+            onUseInstantFallback={handleSwitchToInstant}
             credits={credits}
           />
         )}
@@ -750,6 +778,10 @@ export default function App() {
             folders={folders}
             rawJewelrySrc={rawJewelrySrc}
             isGenerating={isGenerating}
+            errorMsg={errorMsg}
+            onDismissError={() => setErrorMsg('')}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onUseInstantFallback={handleSwitchToInstant}
             onBack={() => setActiveView('create')}
             onAssignFolder={handleAssignFolder}
             onShare={handleShare}

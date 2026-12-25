@@ -8,6 +8,7 @@ import {
   MoveHorizontal,
   CheckCircle2,
   Sparkles,
+  X,
 } from 'lucide-react';
 
 export default function ResultView({
@@ -17,6 +18,10 @@ export default function ResultView({
   folders,
   rawJewelrySrc,
   isGenerating,
+  errorMsg,
+  onDismissError,
+  onOpenSettings,
+  onUseInstantFallback,
   onBack,
   onAssignFolder,
   onShare,
@@ -188,6 +193,29 @@ export default function ResultView({
           <span>{t('result.save')}</span>
         </button>
       </div>
+
+      {errorMsg && (
+        <div className="inline-alert" role="alert">
+          <span>{errorMsg}</span>
+          <div className="inline-btn-row" style={{ flexWrap: 'wrap' }}>
+            {onOpenSettings && (
+              <button type="button" className="btn-black-sm" onClick={onOpenSettings}>
+                {t('settings.openSettingsBtn')}
+              </button>
+            )}
+            {onUseInstantFallback && (
+              <button type="button" className="btn-secondary" onClick={onUseInstantFallback}>
+                {t('studio.switchToInstant')}
+              </button>
+            )}
+            {onDismissError && (
+              <button type="button" className="btn-ghost" onClick={onDismissError}>
+                <X size={15} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <button
         id="btn-regenerate-result"

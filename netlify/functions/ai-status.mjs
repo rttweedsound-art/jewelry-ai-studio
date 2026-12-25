@@ -5,6 +5,17 @@ const VALID_GEMINI_MODELS = [
   'gemini-2.5-flash-image',
 ];
 
+function getEnv(name) {
+  try {
+    const netlifyVal = globalThis.Netlify?.env?.get?.(name);
+    if (typeof netlifyVal === 'string' && netlifyVal.trim()) return netlifyVal.trim();
+  } catch {
+    // Fallback to process.env outside Netlify Functions runtime
+  }
+  const procVal = typeof process !== 'undefined' ? process.env?.[name] : '';
+  return typeof procVal === 'string' ? procVal.trim() : '';
+}
+
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -15,24 +26,21 @@ function jsonResponse(payload, status = 200) {
   });
 }
 
-export const config = {
-  path: '/api/ai-status',
-};
-
 export default async (req) => {
   if (req.method !== 'GET') {
     return jsonResponse({ error: 'Method not allowed' }, 405);
   }
 
-  const envGeminiModel = (process.env.GEMINI_IMAGE_MODEL || '').trim();
+  const envGeminiModel = getEnv('GEMINI_IMAGE_MODEL');
   const defaultGeminiModel = VALID_GEMINI_MODELS.includes(envGeminiModel)
     ? envGeminiModel
     : 'gemini-3.1-flash-image';
 
   return jsonResponse({
+    ok: true,
     serverProviders: {
-      gemini: Boolean((process.env.GEMINI_API_KEY || '').trim()),
-      openai: Boolean((process.env.OPENAI_API_KEY || '').trim()),
+      gemini: Boolean(getEnv('GEMINI_API_KEY')),
+      openai: Boolean(getEnv('OPENAI_API_KEY')),
     },
     defaultGeminiModel,
   });
