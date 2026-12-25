@@ -12,10 +12,15 @@ const LS_KEYS = {
   engineMode: 'atelier_gem_engine_mode',
   geminiModel: 'atelier_gem_gemini_model',
   openaiModel: 'atelier_gem_openai_model',
+  comfyUrl: 'atelier_gem_comfy_url',
+  comfyPreset: 'atelier_gem_comfy_preset',
+  comfyWorkflowJson: 'atelier_gem_comfy_workflow_json',
   rememberKey: 'atelier_gem_remember_key',
   apiKeyLocal: 'atelier_gem_api_key_local',
   seeded: 'atelier_gem_seeded_v1',
 };
+
+const VALID_ENGINE_MODES = ['instant', 'gemini', 'openai', 'comfyui'];
 
 const VALID_GEMINI_MODELS = [
   'gemini-3.1-flash-image',
@@ -25,6 +30,8 @@ const VALID_GEMINI_MODELS = [
 ];
 
 const VALID_OPENAI_MODELS = ['gpt-image-1', 'gpt-image-1.5'];
+
+const VALID_COMFY_PRESETS = ['flux2-klein', 'qwen-edit-2509', 'custom'];
 
 const SS_API_KEY = 'atelier_gem_api_key_session';
 
@@ -205,12 +212,15 @@ export function loadEngineSettings() {
   const mode = rawMode || 'instant';
   const rawGeminiModel = localStorage.getItem(LS_KEYS.geminiModel) || '';
   const rawOpenaiModel = localStorage.getItem(LS_KEYS.openaiModel) || '';
+  const rawComfyUrl = localStorage.getItem(LS_KEYS.comfyUrl);
+  const rawComfyPreset = localStorage.getItem(LS_KEYS.comfyPreset) || '';
+  const rawComfyWorkflowJson = localStorage.getItem(LS_KEYS.comfyWorkflowJson) || '';
   const rememberKey = localStorage.getItem(LS_KEYS.rememberKey) === '1';
   const apiKey = rememberKey
     ? localStorage.getItem(LS_KEYS.apiKeyLocal) || sessionStorage.getItem(SS_API_KEY) || ''
     : sessionStorage.getItem(SS_API_KEY) || localStorage.getItem(LS_KEYS.apiKeyLocal) || '';
   return {
-    mode: ['instant', 'gemini', 'openai'].includes(mode) ? mode : 'instant',
+    mode: VALID_ENGINE_MODES.includes(mode) ? mode : 'instant',
     hasSavedMode,
     geminiModel: VALID_GEMINI_MODELS.includes(rawGeminiModel)
       ? rawGeminiModel
@@ -218,33 +228,59 @@ export function loadEngineSettings() {
     openaiModel: VALID_OPENAI_MODELS.includes(rawOpenaiModel)
       ? rawOpenaiModel
       : 'gpt-image-1',
+    comfyUrl: rawComfyUrl !== null ? rawComfyUrl : 'http://127.0.0.1:8188',
+    comfyPreset: VALID_COMFY_PRESETS.includes(rawComfyPreset)
+      ? rawComfyPreset
+      : 'flux2-klein',
+    comfyWorkflowJson: rawComfyWorkflowJson,
     rememberKey,
     apiKey,
   };
 }
 
-export function saveEngineSettings({ mode, geminiModel, openaiModel, rememberKey, apiKey }) {
-  const safeMode = ['instant', 'gemini', 'openai'].includes(mode) ? mode : 'instant';
+export function saveEngineSettings({
+  mode,
+  geminiModel,
+  openaiModel,
+  comfyUrl,
+  comfyPreset,
+  comfyWorkflowJson,
+  rememberKey,
+  apiKey,
+}) {
+  const safeMode = VALID_ENGINE_MODES.includes(mode) ? mode : 'instant';
   const safeGeminiModel = VALID_GEMINI_MODELS.includes(geminiModel)
     ? geminiModel
     : 'gemini-3.1-flash-image';
   const safeOpenaiModel = VALID_OPENAI_MODELS.includes(openaiModel)
     ? openaiModel
     : 'gpt-image-1';
+  const safeComfyPreset = VALID_COMFY_PRESETS.includes(comfyPreset)
+    ? comfyPreset
+    : 'flux2-klein';
 
   localStorage.setItem(LS_KEYS.engineMode, safeMode);
   localStorage.setItem(LS_KEYS.geminiModel, safeGeminiModel);
   localStorage.setItem(LS_KEYS.openaiModel, safeOpenaiModel);
-  localStorage.setItem(LS_KEYS.rememberKey, rememberKey ? '1' : '0');
+  if (typeof comfyUrl === 'string') {
+    localStorage.setItem(LS_KEYS.comfyUrl, comfyUrl.trim());
+  }
+  localStorage.setItem(LS_KEYS.comfyPreset, safeComfyPreset);
+  if (typeof comfyWorkflowJson === 'string') {
+    localStorage.setItem(LS_KEYS.comfyWorkflowJson, comfyWorkflowJson);
+  }
 
-  const trimmed = (apiKey || '').trim();
-  if (rememberKey) {
-    if (trimmed) localStorage.setItem(LS_KEYS.apiKeyLocal, trimmed);
-    else localStorage.removeItem(LS_KEYS.apiKeyLocal);
-    sessionStorage.removeItem(SS_API_KEY);
-  } else {
-    localStorage.removeItem(LS_KEYS.apiKeyLocal);
-    if (trimmed) sessionStorage.setItem(SS_API_KEY, trimmed);
-    else sessionStorage.removeItem(SS_API_KEY);
+  if (safeMode !== 'comfyui' && typeof rememberKey === 'boolean') {
+    localStorage.setItem(LS_KEYS.rememberKey, rememberKey ? '1' : '0');
+    const trimmed = (apiKey || '').trim();
+    if (rememberKey) {
+      if (trimmed) localStorage.setItem(LS_KEYS.apiKeyLocal, trimmed);
+      else localStorage.removeItem(LS_KEYS.apiKeyLocal);
+      sessionStorage.removeItem(SS_API_KEY);
+    } else {
+      localStorage.removeItem(LS_KEYS.apiKeyLocal);
+      if (trimmed) sessionStorage.setItem(SS_API_KEY, trimmed);
+      else sessionStorage.removeItem(SS_API_KEY);
+    }
   }
 }

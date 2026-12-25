@@ -12,6 +12,7 @@ import { MODEL_PRESETS, SCENE_PRESETS, SAMPLE_JEWELRY, OUTPUT_FORMATS } from './
 import { processJewelryCutout } from './engine/cutout';
 import { renderStudioComposition } from './engine/compositor';
 import { buildJewelryPrompt, fetchAIStatus, generateViaAIProvider, getModelShortLabel } from './engine/aiAdapter';
+import { generateViaComfyUI } from './engine/comfyAdapter';
 import {
   ensureSeeded,
   getAllCreations,
@@ -115,7 +116,7 @@ export default function App() {
   const [engineSettings, setEngineSettings] = useState(() => loadEngineSettings());
   const [serverAiStatus, setServerAiStatus] = useState({
     endpointReachable: true,
-    serverProviders: { gemini: false, openai: false },
+    serverProviders: { gemini: false, openai: false, comfyui: false },
     defaultGeminiModel: 'gemini-3.1-flash-image',
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -177,6 +178,7 @@ export default function App() {
 
   const [eraserActive, setEraserActive] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generatingStatus, setGeneratingStatus] = useState('');
   const [generatedResult, setGeneratedResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [toasts, setToasts] = useState([]);
@@ -396,9 +398,11 @@ export default function App() {
   }
 
   const isEngineReady =
-    engineSettings.mode !== 'instant' &&
-    (Boolean(engineSettings.apiKey) ||
-      Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]));
+    engineSettings.mode === 'comfyui'
+      ? Boolean(engineSettings.comfyUrl?.trim()) || Boolean(serverAiStatus?.serverProviders?.comfyui)
+      : engineSettings.mode !== 'instant' &&
+        (Boolean(engineSettings.apiKey) ||
+          Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]));
 
   function handleSwitchToInstant() {
     const next = { ...engineSettings, mode: 'instant', hasSavedMode: true };
@@ -418,6 +422,7 @@ export default function App() {
     if (!baseImage || !jewelryCutout) return;
 
     setIsGenerating(true);
+    setGeneratingStatus('');
     setEraserActive(false);
 
     try {
@@ -425,7 +430,54 @@ export default function App() {
       let thumbDataUrl = null;
       let usedEngineLabel = t('engine.badgeInstant');
 
-      if (engineSettings.mode !== 'instant') {
+      if (engineSettings.mode === 'comfyui') {
+        const hasComfyUrl =
+          Boolean((engineSettings.comfyUrl || '').trim()) ||
+          Boolean(serverAiStatus?.serverProviders?.comfyui);
+        if (!hasComfyUrl) {
+          const msg = t('studio.missingComfyUrlError');
+          setErrorMsg(msg);
+          showToast(msg, 'error');
+          return;
+        }
+
+        try {
+          const jewelryDataUrl = jewelryImgEl
+            ? encodeImageForAI(jewelryImgEl, 1280, 0.92)
+            : jewelryCutout.canvas.toDataURL('image/png');
+          const referenceDataUrl = encodeImageForAI(baseImage, 1024, 0.88);
+          const res = await generateViaComfyUI({
+            comfyUrl: engineSettings.comfyUrl,
+            preset: engineSettings.comfyPreset || 'flux2-klein',
+            customWorkflowJson: engineSettings.comfyWorkflowJson || '',
+            prompt: promptPreview,
+            jewelryDataUrl,
+            referenceDataUrl,
+            aspectRatio: activeFormat.ratio,
+            onProgress: (info) => {
+              if (info.stage === 'uploading') {
+                setGeneratingStatus(t('studio.comfyUploading'));
+              } else if (info.stage === 'queueing') {
+                setGeneratingStatus(t('studio.comfyQueueing'));
+              } else if (info.stage === 'rendering') {
+                setGeneratingStatus(t('studio.comfyRendering', { sec: info.elapsedSec || 1 }));
+              } else if (info.stage === 'fetching') {
+                setGeneratingStatus(t('studio.comfyFetching'));
+              }
+            },
+          });
+          finalDataUrl = res.imageDataUrl;
+          usedEngineLabel = getModelShortLabel('comfyui', res.model || engineSettings.comfyPreset);
+          const loadedAiImg = await loadImageEl(finalDataUrl);
+          thumbDataUrl = makeThumbnailDataUrl(loadedAiImg, 480);
+        } catch (comfyErr) {
+          const msg = formatAIError(comfyErr?.message || 'ComfyUI generation failed', t);
+          setErrorMsg(msg);
+          const toastMsg = msg.length > 180 ? `${msg.slice(0, 180)}…` : msg;
+          showToast(toastMsg, 'error');
+          return;
+        }
+      } else if (engineSettings.mode !== 'instant') {
         const hasProviderKey =
           Boolean(engineSettings.apiKey) ||
           Boolean(serverAiStatus?.serverProviders?.[engineSettings.mode]);
@@ -565,6 +617,7 @@ export default function App() {
       showToast(err?.message || 'Generation failed', 'error');
     } finally {
       setIsGenerating(false);
+      setGeneratingStatus('');
     }
   }
 
@@ -768,6 +821,7 @@ export default function App() {
               setCutoutOptions((prev) => ({ ...prev, manualErasePoints: [] }))
             }
             isGenerating={isGenerating}
+            generatingStatus={generatingStatus}
             onGenerate={handleGenerate}
             errorMsg={errorMsg}
             onDismissError={() => setErrorMsg('')}

@@ -41,6 +41,7 @@ export default async (req) => {
     serverProviders: {
       gemini: Boolean(getEnv('GEMINI_API_KEY')),
       openai: Boolean(getEnv('OPENAI_API_KEY')),
+      comfyui: Boolean(getEnv('COMFYUI_URL')),
     },
     defaultGeminiModel,
   });

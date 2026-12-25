@@ -17,6 +17,7 @@ export default function StudioStage({
   onToggleEraser,
   onEraserClick,
   isGenerating,
+  generatingStatus,
 }) {
   const canvasRef = useRef(null);
   const lastRenderRef = useRef(null);
@@ -217,7 +218,7 @@ export default function StudioStage({
             {isGenerating && (
               <div className="stage-generating-overlay">
                 <div className="spinner" />
-                <span>{t('studio.generating')}</span>
+                <span>{generatingStatus || t('studio.generating')}</span>
               </div>
             )}
           </div>

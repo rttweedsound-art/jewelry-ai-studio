@@ -36,7 +36,9 @@ export default function TopBar({
       ? t('engine.pillGemini')
       : engineMode === 'openai' && engineReady
         ? t('engine.pillOpenai')
-        : t('engine.pillLocal');
+        : engineMode === 'comfyui' && engineReady
+          ? t('engine.pillComfyui')
+          : t('engine.pillLocal');
 
   return (
     <header className="topbar">

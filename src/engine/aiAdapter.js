@@ -1,3 +1,5 @@
+import { COMFY_PRESETS } from './comfyAdapter';
+
 export const GEMINI_MODELS = [
   {
     id: 'gemini-3.1-flash-image',
@@ -59,6 +61,9 @@ export function getModelShortLabel(provider, modelId) {
   if (provider === 'openai') {
     return OPENAI_MODELS.find((m) => m.id === modelId)?.shortLabel || 'OpenAI Image';
   }
+  if (provider === 'comfyui') {
+    return COMFY_PRESETS.find((p) => p.id === modelId)?.shortLabel || 'ComfyUI Local';
+  }
   return 'Instant 2D';
 }
 
@@ -94,13 +99,14 @@ export async function fetchAIStatus() {
       serverProviders: {
         gemini: Boolean(data.serverProviders.gemini),
         openai: Boolean(data.serverProviders.openai),
+        comfyui: Boolean(data.serverProviders.comfyui),
       },
       defaultGeminiModel: data.defaultGeminiModel || 'gemini-3.1-flash-image',
     };
   } catch {
     return {
       endpointReachable: false,
-      serverProviders: { gemini: false, openai: false },
+      serverProviders: { gemini: false, openai: false, comfyui: false },
       defaultGeminiModel: 'gemini-3.1-flash-image',
     };
   }

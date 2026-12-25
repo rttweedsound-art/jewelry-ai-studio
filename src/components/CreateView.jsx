@@ -109,6 +109,7 @@ export default function CreateView({
   onUndoEraser,
   onClearEraser,
   isGenerating,
+  generatingStatus,
   onGenerate,
   errorMsg,
   onDismissError,
@@ -732,10 +733,18 @@ export default function CreateView({
           const engMode = engineSettings?.mode || 'instant';
           const serverReady =
             (engMode === 'gemini' && Boolean(serverAiStatus?.serverProviders?.gemini)) ||
-            (engMode === 'openai' && Boolean(serverAiStatus?.serverProviders?.openai));
-          const aiReady = engMode !== 'instant' && (Boolean(engineSettings?.apiKey) || serverReady);
+            (engMode === 'openai' && Boolean(serverAiStatus?.serverProviders?.openai)) ||
+            (engMode === 'comfyui' && Boolean(serverAiStatus?.serverProviders?.comfyui));
+          const aiReady =
+            engMode === 'comfyui'
+              ? Boolean(engineSettings?.comfyUrl?.trim()) || serverReady
+              : engMode !== 'instant' && (Boolean(engineSettings?.apiKey) || serverReady);
           const activeModelId =
-            engMode === 'gemini' ? engineSettings?.geminiModel : engineSettings?.openaiModel;
+            engMode === 'gemini'
+              ? engineSettings?.geminiModel
+              : engMode === 'openai'
+                ? engineSettings?.openaiModel
+                : engineSettings?.comfyPreset;
           const bannerLabel = aiReady
             ? t('engine.bannerReady', { model: getModelShortLabel(engMode, activeModelId) })
             : t('engine.bannerLocal');
@@ -804,7 +813,7 @@ export default function CreateView({
           onClick={onGenerate}
         >
           <Sparkles size={17} className="gold-icon" />
-          <span>{isGenerating ? t('studio.generating') : t('studio.generateBtn')}</span>
+          <span>{isGenerating ? generatingStatus || t('studio.generating') : t('studio.generateBtn')}</span>
           {!isGenerating && <span className="cta-cost-pill">{t('studio.creditCost')}</span>}
         </button>
       </div>
@@ -825,6 +834,7 @@ export default function CreateView({
         onToggleEraser={onToggleEraser}
         onEraserClick={onEraserClick}
         isGenerating={isGenerating}
+        generatingStatus={generatingStatus}
       />
     </section>
   );

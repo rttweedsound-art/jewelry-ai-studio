@@ -64,6 +64,81 @@ function readJsonBody(req) {
   });
 }
 
+function validateComfyProxyUrl(rawUrl, allowLocal = true) {
+  const input = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!input) return { ok: false, error: 'Missing ComfyUI server URL' };
+  let parsed;
+  try {
+    parsed = new URL(input);
+  } catch {
+    return { ok: false, error: 'Invalid ComfyUI server URL' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'Credentials in ComfyUI URL are not allowed' };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (hostname.startsWith('169.254.')) {
+    return { ok: false, error: 'Metadata IP addresses are blocked' };
+  }
+  if (!allowLocal) {
+    if (parsed.protocol !== 'https:') {
+      return { ok: false, error: 'Proxy only allows public https:// ComfyUI tunnel URLs' };
+    }
+    if (
+      hostname === 'localhost' ||
+      hostname.endsWith('.local') ||
+      hostname.endsWith('.internal') ||
+      hostname.includes(':') ||
+      hostname.startsWith('[') ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(hostname)
+    ) {
+      return { ok: false, error: 'Proxy blocks localhost and private network hosts' };
+    }
+  } else {
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, error: 'ComfyUI URL must use http:// or https://' };
+    }
+    if (parsed.protocol === 'http:' && hostname !== '127.0.0.1' && hostname !== 'localhost') {
+      return {
+        ok: false,
+        error: 'Dev proxy only allows http:// for localhost / 127.0.0.1, or public https:// URLs',
+      };
+    }
+  }
+  parsed.hash = '';
+  parsed.search = '';
+  return { ok: true, url: parsed.toString().replace(/\/+$/, '') };
+}
+
+function summarizeComfyStats(stats) {
+  const version = stats?.system?.comfyui_version || stats?.system?.version || 'ComfyUI';
+  const dev = Array.isArray(stats?.devices) ? stats.devices[0] : null;
+  const gpuName = dev?.name || dev?.type || 'Remote GPU';
+  const vramGb =
+    typeof dev?.vram_total === 'number' && dev.vram_total > 0
+      ? Number((dev.vram_total / (1024 * 1024 * 1024)).toFixed(1))
+      : null;
+  return { comfyVersion: version, gpuName, vramGb };
+}
+
+function formatComfyNodeErrors(payload) {
+  if (!payload || typeof payload !== 'object') return '';
+  const parts = [];
+  if (payload.error?.message) parts.push(payload.error.message);
+  else if (typeof payload.error === 'string') parts.push(payload.error);
+  if (payload.node_errors && typeof payload.node_errors === 'object') {
+    for (const [nodeId, errObj] of Object.entries(payload.node_errors)) {
+      const classType = errObj?.class_type || `Node ${nodeId}`;
+      const details = (errObj?.errors || [])
+        .map((e) => e?.message || e?.details || JSON.stringify(e))
+        .filter(Boolean)
+        .join('; ');
+      if (details) parts.push(`${classType} (#${nodeId}): ${details}`);
+    }
+  }
+  return parts.join(' | ').slice(0, 420);
+}
+
 function aiProxyPlugin() {
   return {
     name: 'atelier-gem-ai-proxy',
@@ -88,6 +163,7 @@ function aiProxyPlugin() {
             serverProviders: {
               gemini: Boolean((process.env.GEMINI_API_KEY || '').trim()),
               openai: Boolean((process.env.OPENAI_API_KEY || '').trim()),
+              comfyui: Boolean((process.env.COMFYUI_URL || '').trim()),
             },
             defaultGeminiModel,
           })
@@ -113,9 +189,204 @@ function aiProxyPlugin() {
             referenceDataUrl,
             aspectRatio,
             imageSize,
+            comfyUrl,
+            dataUrl,
+            filename,
+            workflow,
+            clientId,
+            promptId,
+            subfolder,
+            type,
           } = await readJsonBody(req);
 
           const clientKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+
+          if (provider === 'comfyui') {
+            const rawComfyUrl =
+              (typeof comfyUrl === 'string' ? comfyUrl.trim() : '') ||
+              (process.env.COMFYUI_URL || '').trim();
+            const check = validateComfyProxyUrl(rawComfyUrl, true);
+            if (!check.ok) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ error: check.error }));
+              return;
+            }
+            const targetUrl = check.url;
+            const commonHeaders = { 'ngrok-skip-browser-warning': 'true' };
+
+            if (action === 'test' || action === 'comfy_test') {
+              const apiRes = await fetch(`${targetUrl}/system_stats`, {
+                method: 'GET',
+                headers: commonHeaders,
+              });
+              const ct = apiRes.headers.get('content-type') || '';
+              if (!apiRes.ok) {
+                res.statusCode = apiRes.status;
+                res.end(JSON.stringify({ error: `ComfyUI returned HTTP ${apiRes.status}` }));
+                return;
+              }
+              if (!ct.includes('application/json')) {
+                res.statusCode = 502;
+                res.end(
+                  JSON.stringify({
+                    error: 'ComfyUI tunnel returned non-JSON response (check tunnel status)',
+                  })
+                );
+                return;
+              }
+              const stats = await apiRes.json().catch(() => ({}));
+              res.statusCode = 200;
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  provider: 'comfyui',
+                  system_stats: stats,
+                  ...summarizeComfyStats(stats),
+                })
+              );
+              return;
+            }
+
+            if (action === 'comfy_upload') {
+              const parsedImg = parseDataUrl(dataUrl);
+              if (!parsedImg) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ error: 'Invalid image dataUrl for ComfyUI upload' }));
+                return;
+              }
+              const buf = Buffer.from(parsedImg.base64, 'base64');
+              const form = new FormData();
+              const safeName = String(
+                filename || `jewelry_ai.${extFromMime(parsedImg.mimeType)}`
+              ).replace(/[^a-zA-Z0-9._-]/g, '_');
+              form.append('image', new Blob([buf], { type: parsedImg.mimeType }), safeName);
+              form.append('overwrite', 'true');
+              const apiRes = await fetch(`${targetUrl}/upload/image`, {
+                method: 'POST',
+                headers: commonHeaders,
+                body: form,
+              });
+              const json = await apiRes.json().catch(() => ({}));
+              if (!apiRes.ok) {
+                res.statusCode = apiRes.status;
+                res.end(
+                  JSON.stringify({
+                    error: json?.error || `ComfyUI upload failed (${apiRes.status})`,
+                  })
+                );
+                return;
+              }
+              res.statusCode = 200;
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  name: json?.name || safeName,
+                  subfolder: json?.subfolder || '',
+                  type: json?.type || 'input',
+                })
+              );
+              return;
+            }
+
+            if (action === 'comfy_queue') {
+              if (!workflow || typeof workflow !== 'object' || Array.isArray(workflow)) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ error: 'Invalid ComfyUI workflow object' }));
+                return;
+              }
+              const apiRes = await fetch(`${targetUrl}/prompt`, {
+                method: 'POST',
+                headers: { ...commonHeaders, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  prompt: workflow,
+                  client_id: String(clientId || `jewelry-ai-${Date.now()}`),
+                }),
+              });
+              const json = await apiRes.json().catch(() => ({}));
+              if (!apiRes.ok) {
+                res.statusCode = apiRes.status;
+                res.end(
+                  JSON.stringify({
+                    error:
+                      formatComfyNodeErrors(json) || `ComfyUI queue error (${apiRes.status})`,
+                  })
+                );
+                return;
+              }
+              res.statusCode = 200;
+              res.end(JSON.stringify({ ok: true, prompt_id: json?.prompt_id || '' }));
+              return;
+            }
+
+            if (action === 'comfy_poll') {
+              const cleanId = String(promptId || '').trim();
+              if (!cleanId) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ error: 'Missing promptId' }));
+                return;
+              }
+              const apiRes = await fetch(`${targetUrl}/history/${encodeURIComponent(cleanId)}`, {
+                method: 'GET',
+                headers: commonHeaders,
+              });
+              if (!apiRes.ok) {
+                res.statusCode = apiRes.status;
+                res.end(
+                  JSON.stringify({ error: `ComfyUI history error (${apiRes.status})` })
+                );
+                return;
+              }
+              const hist = await apiRes.json().catch(() => ({}));
+              const entry = hist?.[cleanId] || null;
+              res.statusCode = 200;
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  completed: Boolean(entry),
+                  entry,
+                })
+              );
+              return;
+            }
+
+            if (action === 'comfy_view') {
+              const cleanFile = String(filename || '').trim();
+              if (!cleanFile) {
+                res.statusCode = 400;
+                res.end(JSON.stringify({ error: 'Missing filename' }));
+                return;
+              }
+              const params = new URLSearchParams({
+                filename: cleanFile,
+                subfolder: String(subfolder || ''),
+                type: String(type || 'output'),
+              });
+              const apiRes = await fetch(`${targetUrl}/view?${params.toString()}`, {
+                method: 'GET',
+                headers: commonHeaders,
+              });
+              if (!apiRes.ok) {
+                res.statusCode = apiRes.status;
+                res.end(JSON.stringify({ error: `ComfyUI view error (${apiRes.status})` }));
+                return;
+              }
+              const contentType = apiRes.headers.get('content-type') || 'image/png';
+              const arrayBuf = await apiRes.arrayBuffer();
+              const b64 = Buffer.from(arrayBuf).toString('base64');
+              res.statusCode = 200;
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  imageDataUrl: `data:${contentType.split(';')[0]};base64,${b64}`,
+                })
+              );
+              return;
+            }
+
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: `Unsupported ComfyUI action: ${action}` }));
+            return;
+          }
 
           if (action === 'test') {
             if (provider === 'gemini') {

@@ -17,12 +17,20 @@ export default function ProfileView({
   const mode = engineSettings?.mode || 'instant';
   const serverReady =
     (mode === 'gemini' && Boolean(serverAiStatus?.serverProviders?.gemini)) ||
-    (mode === 'openai' && Boolean(serverAiStatus?.serverProviders?.openai));
-  const modelId = mode === 'gemini' ? engineSettings?.geminiModel : engineSettings?.openaiModel;
+    (mode === 'openai' && Boolean(serverAiStatus?.serverProviders?.openai)) ||
+    (mode === 'comfyui' && Boolean(serverAiStatus?.serverProviders?.comfyui));
+  const modelId =
+    mode === 'gemini'
+      ? engineSettings?.geminiModel
+      : mode === 'openai'
+        ? engineSettings?.openaiModel
+        : engineSettings?.comfyPreset;
   const engineLabel =
     mode === 'instant'
       ? t('engine.badgeInstant')
-      : `${getModelShortLabel(mode, modelId)}${serverReady ? ` · ${t('settings.serverKeyBadge')}` : ''}`;
+      : mode === 'comfyui'
+        ? `${getModelShortLabel(mode, modelId)}${engineSettings?.comfyUrl ? ` · ${engineSettings.comfyUrl}` : ''}`
+        : `${getModelShortLabel(mode, modelId)}${serverReady ? ` · ${t('settings.serverKeyBadge')}` : ''}`;
 
   function formatLogLabel(log) {
     if (log.labelKey === 'credits.logGenerate') {
